@@ -13,7 +13,7 @@ claude --plugin-dir ./claude-mod
 第一次載入時 Claude Code 會把型別檔寫到 `claude-mod/.claude-plugin/types/`（已被 git 忽略），`typecheck` 需要它。
 
 ```
-npm test            # node --test：sql.ts、herdr-mod 的純函式（搭配真的 sqlite3）
+npm test            # node --test：sql.ts、scripts/review.ts、herdr-mod 的純函式（搭配真的 sqlite3）
 npm run test:mod    # claude plugin test claude-mod
 npm run typecheck   # tsc -p claude-mod
 claude plugin validate claude-mod

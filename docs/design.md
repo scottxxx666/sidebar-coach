@@ -1,6 +1,6 @@
 # sidebar-coach 設計文件
 
-> 狀態：設計中，尚未實作。Phase 0（實作前的驗證，§4.2）已在 2026-12-10 完成；Phase 1 的程式和自動測試在 2026-12-11 完成，§9 #1 已在真的 session 裡驗收（`/english` 看得到改寫結果）；#3（`agyPath` 錯誤）只有 mock 測試，沒有實際試。Phase 2 在 2026-12-11 完成並在 herdr 裡實測：§9 #1 通過（送出後 7.9 秒面板自動出現改寫），切換到其他專案的 pane 時列表會跟著換；面板需要複製出自己的 layout 才放得進去（§7）。§9 #2、#3 還沒在 app 裡試。下一步是 Phase 3。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
+> 狀態：設計中，尚未實作。Phase 0（實作前的驗證，§4.2）已在 2026-12-10 完成；Phase 1 的程式和自動測試在 2026-12-11 完成，§9 #1 已在真的 session 裡驗收（`/english` 看得到改寫結果）；#3（`agyPath` 錯誤）只有 mock 測試，沒有實際試。Phase 2 在 2026-12-11 完成並在 herdr 裡實測：§9 #1 通過（送出後 7.9 秒面板自動出現改寫），切換到其他專案的 pane 時列表會跟著換；面板需要複製出自己的 layout 才放得進去（§7）。§9 #2、#3 還沒在 app 裡試。Phase 3 在 2026-12-11 完成程式和自動測試（`scripts/review.ts`）：先用 50 句測試句實測分類（§4.2 #8），照結果改了分類清單（D8）；§9 #4（在真的 `coach.db` 上跑）還沒做，資料還太少。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
 
 ## 1. 目標
 
@@ -172,7 +172,7 @@ agy -p <prompt> --output-format json --json-schema <schema>
 | 5 | `sqlite3 -readonly` 讀取會不會改到 `coach.db-shm`，讓 `watchFolder` 自己觸發自己 | 同一個 herdr mod 監看資料夾，再用 `sqlite3` 手動 INSERT | §7 | ❌ **會**：沒有任何 INSERT，幾秒內就被喚醒 35 次，變動的都是 `coach.db-shm`。`max(id)` 的檢查本身也是一次讀取，擋不住。改成忽略只有 `-shm` 變動的喚醒（§7）：實測閒置時停在 2 次，3 次 INSERT 剛好喚醒 3 次 |
 | 6 | 右側面板怎麼收合：herdr 本身有沒有支援，還是要自己做收合按鈕 | 同一個 herdr mod | §7 | ✅ herdr 本身支援：`layout.toggle {id}` 可以收合、展開 layout 裡的區塊（實測右側 Files/Changes 那一欄）。新的 mod 資料夾在 app 執行中**不會**自動放進 layout，面板會被放在哪裡要重開 herdr 才能確認，留到 Phase 2 |
 | 7 | Node 24 能不能直接執行 `.ts`，並 import 另一個 `.ts`（寫 `.ts` 副檔名） | 兩個暫時的 `.ts` 檔，用 `node` 執行 | §8.1 | ✅ Node 24.9 可以，`import type` 也可以；`enum` 會報錯，和預期一樣 |
-| 8 | `gemini-4-neon-high` 跑 50 句要多久、用掉多少配額 | 用 §8.4 的分類 prompt 跑一批 | §8.3 | **不在 Phase 0 做**，留到 Phase 3 第一步：結果要看分類 prompt，而 prompt 還是草案 |
+| 8 | `gemini-4-neon-high` 跑 50 句要多久、用掉多少配額 | 用 §8.4 的分類 prompt 跑一批 | §8.3、D8 | ✅ Phase 3 第一步做（2026-12-11）：50 句自己編的測試句，先用即時改寫的 prompt 和 hydrogen-low 改寫，再分類。一批 50 句要 **267–285 秒**，50 句全部回傳、`id` 和 type 都沒有超出範圍；輸出約 4 萬 tokens，其中 97% 是 thinking。配額（`agy usage` 前後相減，只是概略值）：一批約用掉 Gemini 每週上限的 0.6%、5 小時上限的 2.4%，一週約 400 句（8 批）約 5% 和 19%。第一版清單裡 `capitalization-punctuation` 50 句有 44 句，幾乎都是句首和 `i` 小寫，會蓋掉其他錯誤；`other` 有 16 句，大多是少了或多了 `to`、單複數。改清單後（D8）`other` 降到 6 句。測試句和改寫結果用完就刪掉，agy 的 conversation 也用 id 個別刪掉 |
 
 #1–#3 是在使用者送出的 prompt 裡實測（#2 需要實際貼圖和貼上文字）；#4–#6 在執行中的 herdr app 裡實測。
 
@@ -368,23 +368,26 @@ B 可以避開這些問題：
 - 面板標出改過的字，只能靠 `diff.js` 逐字比對。
 - 每次回顧都要等一次比較長的呼叫。
 
-**回顧時用的分類清單**（草案，實作回顧功能時再測）：
+**回顧時用的分類清單**（2026-12-11 照 §4.2 #8 的實測結果定案，`taxonomy` 版本 1）：
 
 | type | 中文 | 定義 |
 |---|---|---|
 | `subject-verb-agreement` | 主詞動詞一致 | 例如 the test fail → fails |
 | `missing-auxiliary` | 缺少助動詞 | 例如 it not work、this function not return |
+| `verb-form` | 動詞形式 | 時態和主動詞一致以外的動詞形式錯誤：少了或多了 to（want add、should to use）、-ing 和原形（tried restart）、把名詞當動詞（backup the database） |
+| `singular-plural` | 單複數 | 名詞單複數錯誤，例如 unit test → tests、there is many items |
 | `verb-tense` | 時態 | 例如 yesterday 配上現在式 |
 | `article` | 冠詞 | 缺少、多餘或用錯 a/an/the |
 | `preposition` | 介系詞 | 例如 explain me、add … in |
 | `word-choice` | 用字 | 只算單字或短詞的替換；整句重寫不算 |
 | `word-order` | 語序 | 包含問句沒有倒裝；整句重寫也算這類 |
-| `capitalization-punctuation` | 大小寫和標點 | 就算在一段大改裡，也要單獨算一次 |
 | `run-on-sentence` | 連寫句 | 用逗號連接兩個獨立子句 |
 | `tone` | 語氣 | 只算禮貌程度和直接程度；縮寫不算 |
 | `other` | 其他 | 以上都不是 |
 
 統計時以「句」為單位：同一句出現 3 個冠詞錯誤只算 1 次，意思是「有幾句犯了這類錯」。
+
+**大小寫和標點不分類**（2026-12-11）：草案原本有 `capitalization-punctuation`，實測時 50 句有 44 句被歸到這類，幾乎都是句首或 `i` 小寫，對 prompt 來說不是要學的東西，而且會一直排在報告第一名。拿掉這類，分類 prompt 也要求完全忽略大小寫和標點。`verb-form`、`singular-plural` 是同一次實測後加的，原本都被歸到 `other`。
 
 ### D9. 回顧分析從哪裡觸發、結果顯示在哪裡
 
@@ -471,12 +474,12 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 ### 8.1 執行方式
 
 ```
-node scripts/review.ts [--days 7] [--model gemini-4-neon-high] [--agy agy]
+node scripts/review.ts [--days 7] [--model gemini-4-neon-high] [--agy agy] [--db <path>]
 ```
 
 - Node 24 可以直接執行 `.ts`（type stripping），不用另外 build。跳脫函式直接 import `claude-mod/hooks/sql.ts` 的那一個（`db.ts` 用到 `$`，Node 裡沒有，所以拆開），所以 `sql.ts` 只能用可以直接拿掉的 TS 語法（不能用 `enum`、`namespace`），import 也要寫 `.ts` 副檔名。已實測（§4.2 #7）。
 - 讀寫 SQLite 的方式和 §3.3 一樣，都透過 `sqlite3` 指令。
-- 報告印到 stdout，同時存到 `~/.local/share/sidebar-coach/reports/<YYYY-MM-DD>.md`。
+- 報告印到 stdout，同時存到資料庫旁邊的 `reports/<YYYY-MM-DD>.md`（預設是 `~/.local/share/sidebar-coach/reports/`）。`--db` 是給測試用的，指到暫存資料庫。
 - **時區**：`ts` 照樣存 UTC。`--days N` 的區間是 `[現在 − N 天, 現在)`，上一期是 `[現在 − 2N 天, 現在 − N 天)`。檔名和報告標題的日期都用本機時區（UTC+8）。
 
 ### 8.2 Schema 變更
@@ -507,7 +510,7 @@ PRAGMA user_version = 1;
 ### 8.3 流程
 
 1. **找出要分析的句子**：`log` 裡 `status = 'ok'` 的那些，條件是在 `review_item` 裡還沒有資料，或資料的 `taxonomy` 比目前版本舊。只看最近 `2 × --days` 天（本期加上上一期，§8.3 第 4 步要比較兩期），更早的不分析，避免第一次執行就把歷史全部送給 neon-high、用光配額。想分析更早的紀錄就把 `--days` 調大。
-2. **不用 model 的情況**：`rewritten` 和 `original` 完全一樣時，直接存 `types: []`，不呼叫 agy。
+2. **不用 model 的情況**：`rewritten` 和 `original` 完全一樣時，直接存 `types: []`、`model: "none"`，不呼叫 agy。
 3. **分批分類**：每批 50 句，送出 `[{id, original, rewritten}]`，agy 回傳 `[{id, types}]`。
    - 回傳裡不屬於這一批的 `id` 直接忽略。
    - 不在分類清單裡的 type 改成 `other`。
@@ -516,13 +519,13 @@ PRAGMA user_version = 1;
 4. **統計**：用 SQL 算出最近 `--days` 天、各類錯誤各有幾句，也算出前一段同樣長度的期間，用來比較。單位是「句」（D8）。分母只算這段期間內已經有 `review_item` 的句子；還沒分析成功的不算進去，報告註明有幾句未分析。
 5. **寫報告**：取前 3 類錯誤，每類附上最多 5 句自己寫過的「原文 → 改寫」，交給 agy 寫出說明和練習重點（§8.4）。agy 失敗時只輸出統計數字，報告最後註明「說明產生失敗」。
 
-agy 的指令和 §4 相同，只是 `--model` 改用 `--model` 參數的值（預設 `gemini-4-neon-high`，D10），並調高 `--print-timeout`。neon-high 跑 50 句要多久、會用掉多少配額，都還沒實測，所以 timeout 和每批句數要在 Phase 3 第一步實測後再定（§4.2 #8）。
+agy 的指令和 §4 相同，只是 `--model` 改用 `--model` 參數的值（預設 `gemini-4-neon-high`，D10），`--print-timeout 600s`。每批 50 句，一批接一批跑。實測一批要 267–285 秒（§4.2 #8），timeout 大約設成兩倍。一週約 400 句時，第一次執行（14 天）可能要跑一個多小時，之後只分析新的句子。
 
-### 8.4 Prompt 和 schema（草案，實作時再調）
+### 8.4 Prompt 和 schema
 
 **分類**：
 
-> You are an English writing teacher. For each item, compare `original` (written by a non-native developer) with `rewritten` (a native rewrite). List which error types the original contains, using only these types: <D8 的清單，含定義>. Count each type at most once per item. Ignore changes that are purely stylistic and not errors. Output JSON only.
+> You are an English writing teacher. For each item, compare `original` (written by a non-native developer) with `rewritten` (a native rewrite). List which error types the original contains, using only these types: <D8 的清單，含英文定義>. Count each type at most once per item. Ignore changes that are purely stylistic and not errors. Ignore capitalization and punctuation entirely. Output JSON only.
 
 ```json
 {"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"types":{"type":"array","items":{"type":"string"}}},"required":["id","types"],"additionalProperties":false}}},"required":["items"],"additionalProperties":false}
