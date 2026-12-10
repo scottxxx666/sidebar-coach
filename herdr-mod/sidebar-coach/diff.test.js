@@ -22,8 +22,11 @@ test("replacement", () => {
   assert.deepEqual(changed(out), ["doesn't"]);
 });
 
-test("case change counts as changed", () => {
-  assert.deepEqual(changed(diffWords("it not work", "It doesn't work")), ["It", "doesn't"]);
+test("case-only change is not flagged", () => {
+  const out = diffWords("it not work", "It doesn't work");
+  assert.deepEqual(changed(out), ["doesn't"]);
+  assert.equal(joined(out), "It doesn't work");
+  assert.deepEqual(changed(diffWords("API", "api")), []);
 });
 
 test("deletion only: nothing in the rewrite is flagged", () => {
@@ -34,7 +37,7 @@ test("deletion only: nothing in the rewrite is flagged", () => {
 
 test("punctuation change", () => {
   const out = diffWords("fix it", "Fix it.");
-  assert.deepEqual(changed(out), ["Fix", "."]);
+  assert.deepEqual(changed(out), ["."]);
   assert.equal(joined(out), "Fix it.");
 });
 
