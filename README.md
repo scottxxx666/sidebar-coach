@@ -51,7 +51,17 @@ herdr 內建的 `main` layout 是唯讀的，不會自動放進新的面板。�
 herdr-app do layout.clone '{"name":"main","as":"my-main"}'
 ```
 
-herdr 會把面板放在視窗最右邊，block id 是隨機的。把 `~/.config/herdr-app/layouts/my-main.json` 裡 `"mod": "sidebar-coach"` 那個 block 的 `id` 改成 `coach`，之後就能在命令選單用「Toggle Sidebar Coach」收合、展開。
+要讓面板像 Files、Changes 一樣變成右上角的分頁（design.md D12）：
+
+1. 複製右上角的分頁列：`herdr-app do mod.clone '{"name":"sheet-tabs","as":"my-sheet-tabs"}'`
+2. 在 `~/.config/herdr-app/mods/my-sheet-tabs/` 套用 `herdr-mod/sheet-tabs-coach.patch`（`patch -p1` 不適用，檔名不同，用 `patch main.js < …/sheet-tabs-coach.patch`）
+3. 編輯 `~/.config/herdr-app/layouts/my-main.json`：
+   - `tabs` block 的 `"mod"` 改成 `my-sheet-tabs`
+   - 刪掉 herdr 自動放在最右邊的 `"mod": "sidebar-coach"` block
+   - 在 `panel-body` 的 `children` 加上 `{"id": "coach", "type": "block", "content": {"mod": "sidebar-coach"}}`
+4. `herdr-app check ~/.config/herdr-app/mods/my-sheet-tabs`
+
+`my-main` 和 `my-sheet-tabs` 不會跟著 herdr 更新。herdr 改版後如果分頁列不對，重新複製再套一次 patch。
 
 ## 設定（userConfig）
 

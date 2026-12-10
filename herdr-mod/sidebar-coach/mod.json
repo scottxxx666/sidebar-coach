@@ -1,7 +1,1 @@
-{
-  "place": "right",
-  "size": 360,
-  "palette": [
-    { "title": "Toggle Sidebar Coach", "command": "layout.toggle", "args": { "id": "coach" }, "words": "english coach" }
-  ]
-}
+{ "place": "right", "size": 360 }

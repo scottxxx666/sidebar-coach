@@ -6,7 +6,7 @@ A right-hand panel showing how your recent English prompts to Claude Code could 
 
 ## What you see
 
-- A 360px block at the window's right edge, `theme().surface` background.
+- A **Coach** tab in the top-right tab row next to Files and Changes (speech-bubble icon `coach.svg`). Clicking it opens the panel in the same right-hand slot Files and Changes use, `theme().surface` background.
 - Header, 34px tall, 10px side padding, a 1px `border` line beneath it:
   - left: `Sidebar Coach`, 13px semibold, `foreground`
   - right: a text button, 12px `muted`, 22px tall, rounded 6, showing the mode: `目前專案` (current project), `全部` (all), or `目前專案（無路徑，顯示全部）` when the focused terminal has no cwd.
@@ -25,11 +25,13 @@ A right-hand panel showing how your recent English prompts to Claude Code could 
 - Clicking the mode button switches between current project and all; the choice is kept in `localStorage`.
 - New rows appear when the plugin writes one (typically 7–10 s after the prompt is sent).
 - Relative times refresh once a minute while the window is visible.
-- Palette entry **Toggle Sidebar Coach** runs `layout.toggle {id: "coach"}` to fold the panel away and back.
+- Clicking the Coach tab shows the panel; clicking it again hides it. It takes turns with Files and Changes.
 
 ## Built from
 
-- `mod.json`: `{"place": "right", "size": 360}` plus the palette entry above.
+- `mod.json`: `{"place": "right", "size": 360}`.
+- Layout: a block `{"id": "coach", "content": {"mod": "sidebar-coach"}}` in the `panel-body` stack, next to `files` and `changes`.
+- Tab row: a clone of the shipped `sheet-tabs` with `sheet-tabs-coach.patch` applied (adds `coach` to the panel list and a `panelButton("coach", "Coach", "mods/sidebar-coach/coach.svg")`). The tab button runs `layout.select {stack: "panel-body", child: "coach"}` and `layout.show {id: "panel"}`.
 - `main.js` (`View`):
   - Reads once on start, then loops on `watchFolder("~/.local/share/sidebar-coach")`. A wake-up whose paths are empty or all end in `-shm` is ignored. If the watch rejects (folder missing), it polls every 5 s instead and skips while `window()?.visible` is false.
   - Each reload first runs `SELECT max(id) FROM log`; when that and the project root are unchanged, it skips the full query and the redraw.
@@ -45,7 +47,8 @@ A right-hand panel showing how your recent English prompts to Claude Code could 
 - This mod runs `sqlite3` and reads `~/.local/share/sidebar-coach/`. It shows nothing useful without the sidebar-coach Claude Code plugin writing to that file.
 - A `-readonly` read still touches `coach.db-shm`, which wakes `watchFolder`. Without ignoring `-shm`-only wake-ups the panel re-reads itself in a loop.
 - `sqlite3 -json` prints nothing at all (not `[]`) when no rows match.
-- Herdr's shipped `main` layout is read-only and never gets new mods docked into it. Clone it first (`herdr-app do layout.clone '{"name":"main","as":"my-main"}'`); Herdr then docks the panel with a random block id. Rename that id to `coach` for the palette toggle to work.
+- Herdr's shipped `main` layout is read-only and never gets new mods docked into it. Clone it first (`herdr-app do layout.clone '{"name":"main","as":"my-main"}'`); Herdr then docks the panel with a random block id. To get a tab, move it into `panel-body` with id `coach`.
+- The Files/Changes buttons are hard-coded in the shipped `sheet-tabs` (it only knows `files` and `changes`); a new stack child gets no button until the tab row is cloned and patched. The clone and the cloned layout no longer follow Herdr updates.
 - Herdr does not reload a mod through a symlink; copy the folder into `mods/`.
 - Never keep a `cx` across an `await`; start a `cx.spawn` instead.
 - There is no inline styled-text span, so the rewrite is a wrapping row of word chunks; newlines in a rewrite collapse to spaces.
@@ -53,7 +56,8 @@ A right-hand panel showing how your recent English prompts to Claude Code could 
 
 ## Done when
 
-- `herdr-app check` passes on the mod folder.
+- `herdr-app check` passes on the mod folder and on the patched tab row.
+- A Coach tab shows next to Files and Changes; clicking it opens the panel and highlights the tab.
 - Inserting a row into `log` makes it appear at the top within about a second, with the changed words in the accent color.
 - With nothing being written, the panel stays idle and doesn't keep re-querying.
 - Focusing a terminal in another `~/code/<name>` project shows only that project's entries; the mode button switches to all.

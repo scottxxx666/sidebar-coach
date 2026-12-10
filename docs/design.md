@@ -432,12 +432,21 @@ B 可以避開這些問題：
 
 **決定：A**（2026-12-10）。任何時間區間都能重算；改了分類清單之後，只要重新分析舊版本的那幾句。數字只是參考（§1），但留著每句的分類，報告才能舉出「你自己寫過的句子」當例子，這對學習最有用。
 
+### D12. 面板放在哪裡
+
+- **A. 和 Files、Changes 一樣當右上角的分頁**：複製 `sheet-tabs` 加一個按鈕，面板放進 `panel-body` stack
+- **B. 獨立一欄，右上角加按鈕收合**：一樣要複製 `sheet-tabs`，但可以和 Files 同時看
+- **C. 獨立一欄，用命令選單收合**：不用複製 `sheet-tabs`
+
+**決定：A**（2026-12-11）。原本先做了 C，使用者想要和 Files、Changes 一樣的分頁。代價：和 Files、Changes 輪流顯示；`my-main` 和 `my-sheet-tabs` 都是自己的複本，不會跟著 herdr 更新，herdr 改版後可能要重新複製再套一次 patch。
+
 ## 7. Phase 2：herdr desktop mod
 
 API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `herdr.d.ts`。
 
-- `mod.json`：`{ "place": "right", "size": 360 }`，加上命令選單（palette）的「Toggle Sidebar Coach」，執行 `layout.toggle {id: "coach"}`。不綁快捷鍵：改了 `keys.json` 整個檔案就變成使用者的，herdr 升級時不會再補上新的預設快捷鍵。
-- **面板放進 layout**（2026-12-11 實測）：herdr 內建的 layout（`main`）是唯讀的，每次啟動都會被換掉，**不會**自動放進新的 mod，重開 herdr 也一樣。要先 `herdr-app do layout.clone '{"name":"main","as":"my-main"}'` 複製成自己的 layout，herdr 才會照 `place: right` 把面板放在整個視窗最右邊（360px），block id 是隨機的。手動把 id 改成 `coach`，`layout.toggle` 才有固定的名字。代價是 `my-main` 不會再跟著 herdr 更新 `main`。
+- `mod.json`：`{ "place": "right", "size": 360 }`。
+- **面板放進 layout**（2026-12-11 實測）：herdr 內建的 layout（`main`）是唯讀的，每次啟動都會被換掉，**不會**自動放進新的 mod，重開 herdr 也一樣。要先 `herdr-app do layout.clone '{"name":"main","as":"my-main"}'` 複製成自己的 layout，herdr 才會照 `place: right` 把面板放在整個視窗最右邊（360px）。
+- **做成右上角的分頁**（D12）：和 Files、Changes 放在同一個 `panel-body` stack 裡，block id 是 `coach`。右上角的按鈕寫死在 herdr 內建的 `sheet-tabs` 裡，只認 `files`、`changes`，所以要 `mod.clone` 成 `my-sheet-tabs`，套用 `herdr-mod/sheet-tabs-coach.patch` 加上 Coach 按鈕（圖示是 mod 裡的 `coach.svg`），再把 `my-main` 的 `tabs` block 改用 `my-sheet-tabs`。
 - `main.js`：`class SidebarCoach extends View`
   - `init`：`if (checking()) return;` 之後，用 `cx.spawn` 跑一個迴圈：`await watchFolder(dataDir)` → `reload()` → `cx.notify()`。啟動時先讀一次。寫入時 `coach.db-wal` 會變動，所以監看整個資料夾就能收到通知。
     - 防止自己觸發自己：`-readonly` 讀取也會寫 `coach.db-shm`，讓 `watchFolder` 再次觸發，變成無限迴圈（已實測，§4.2 #5）。所以 `watchFolder` 回傳的路徑**全部**以 `-shm` 結尾時，直接忽略、繼續等下一次；有其他檔案（`coach.db-wal`、`coach.db`，或回傳資料夾本身）變動才讀取。這段判斷是純函式，和 `diff.js` 一起用 Node 測試。
