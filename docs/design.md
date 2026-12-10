@@ -164,17 +164,20 @@ agy -p <prompt> --output-format json --json-schema <schema>
 
 ```ts
 on('prompt.submit', ($, e, next) => {
-  if (shouldCoach(e)) enqueue($, e.text)   // 只排程，不 await
+  const text = cleanText(e.text)
+  if (shouldCoach(e, text)) enqueue($, text) // 只排程，不 await
   return next(e)                            // 原文不變
 })
 ```
+
+先清掉佔位字串（`cleanText`，在 `filter.ts`）：貼上圖片或長文字時，Claude Code 會在 prompt 裡插入 `[Image #N]`、`[Pasted text #N +M lines]` 這類佔位字串。先把它們拿掉再算字數，送給 agy 和存進資料庫的也是清掉後的文字，避免改寫或回顧把佔位字串當成英文錯誤。圖片本身不會送給 agy。（`e.text` 裡實際的佔位格式 Unverified，實作時要先用真的 prompt 確認。）
 
 過濾條件（`filter.ts`，純函式，要寫單元測試）：
 - `e.command` 有值：slash command，不處理
 - `e.isMeta`：使用者看不到的 prompt，不處理
 - `e.origin.kind !== 'composer'`：只處理使用者自己打的字。task-notification、peer、scheduled-trigger、plugin 送出的都不處理（`PromptOrigin` 型別裡有這些種類）
 - 英文單字（`/[A-Za-z]+(?:'[A-Za-z]+)?/g`）少於 4 個：不處理
-- 以中文為主：CJK 字元數 ≥ 英文單字數，就不處理
+- 以非英文為主：A–Z 以外的字母（`/[^\P{L}A-Za-z]/gu`，包含中文、日文假名、韓文）數量 ≥ 英文單字數，就不處理。用 A–Z 字母寫的其他語言（西班牙文、法文等）不會被擋下，目前只用中英文，所以接受這個限制
 - 太長（超過 2,000 字元，通常是貼上的 log 或程式碼）：不處理
 
 ### 5.2 背景執行
@@ -244,7 +247,7 @@ on('prompt.submit', ($, e, next) => {
 
 ### 5.6 測試（`claude plugin test`）
 
-- `filter.ts`：slash command、isMeta、各種 origin、3 個和 4 個單字的邊界、中英混合、純中文、太長的輸入
+- `filter.ts`：slash command、isMeta、各種 origin、3 個和 4 個單字的邊界、中英混合、純中文、日文、韓文、太長的輸入；`cleanText`：只有圖片（清掉後少於 4 個字）、圖片加英文句子（句子照常處理、佔位字串被拿掉）、多個佔位字串、長得像但不是佔位字串的 `[Image]` 文字
 - `sql.ts`（純函式）：跳脫含 `'`、`''`、反斜線、中文、emoji、NUL、換行的資料；組出來的 SQL 用真的 `sqlite3` 在暫存資料庫跑一次，讀回來要和原本完全一樣。查詢條件的值不經過 `JSON.stringify`。herdr 的 `db.js` 用同一組案例另外寫 `node --test`
 - D4 的專案篩選 SQL：同一路徑、子資料夾、名稱前綴相同但不同資料夾（`/a/foo` 對 `/a/foobar`，不能符合）
 - hook：`next` 收到的 `e` 和原本完全一樣，而且 hook 不會等 provider 跑完
