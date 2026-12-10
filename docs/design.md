@@ -1,6 +1,6 @@
 # sidebar-coach 設計文件
 
-> 狀態：設計中，尚未實作。Phase 0（實作前的驗證，§4.2）已在 2026-12-10 完成，下一步是 Phase 1。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
+> 狀態：設計中，尚未實作。Phase 0（實作前的驗證，§4.2）已在 2026-12-10 完成；Phase 1 的程式和自動測試在 2026-12-11 完成，還沒在真的 session 裡驗收（§9 #1、#3）。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
 
 ## 1. 目標
 
@@ -274,6 +274,7 @@ on('prompt.submit', ($, e, next) => {
 - agy provider（mock `$.process.run`）：成功、exitCode ≠ 0、ENOENT reject、timeout reject、stdout 不是 JSON、缺 `structured_output`。每種都要寫入一筆；`agyModel` 有值時要傳 `--model`，留空時不傳
 - `/english`：資料庫不存在、查無資料（stdout 是空字串）、少於 10 筆
 - `claude plugin validate` 和 `tsc -p` 都要通過
+- `claude plugin test` 的環境不能執行外部程序，所以用真的 `sqlite3` 跑的測試（`sql.ts` 的寫入讀回、D4 的篩選 SQL）放在 repo 根目錄的 `test/`，用 `npm test`（`node --test`）執行
 
 ### 5.7 安裝
 
