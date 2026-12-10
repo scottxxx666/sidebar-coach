@@ -76,6 +76,7 @@ herdr-app do layout.clone '{"name":"main","as":"my-main"}'
 
 - 直接用 Claude Code。每筆改寫都會寫進 `coach.db`。
 - `/english`：列出最近 10 筆（只顯示給你，Claude 讀不到）。
+- 回顧常犯的錯誤：`node scripts/review.ts [--days 7] [--model gemini-4-neon-high]`。會分析最近 `2 × --days` 天還沒分析過的句子（每 50 句約 4–5 分鐘，用 Gemini 配額），報告印出來，也存到 `~/.local/share/sidebar-coach/reports/<日期>.md`。
 
 ## 注意
 
