@@ -1,6 +1,6 @@
 # sidebar-coach 設計文件
 
-> 狀態：設計中，尚未實作。目前在 Phase 0：實作前先驗證設計裡未確認的地方（§4.2）。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
+> 狀態：設計中，尚未實作。Phase 0（實作前的驗證，§4.2）已在 2026-12-10 完成，下一步是 Phase 1。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
 
 ## 1. 目標
 
@@ -161,20 +161,20 @@ agy -p <prompt> --output-format json --json-schema <schema>
 
 以上是用 Node spawn 測的。`$.process.run` 在 mod 裡的實際行為見 §4.2 #1。
 
-### 4.2 待驗證項目（進行中）
+### 4.2 待驗證項目（已完成）
 
 | # | 項目 | 怎麼測 | 影響的章節 | 結果 |
 |---|---|---|---|---|
-| 1 | `$.process.run` 在 mod 裡跑 agy：`stdin: ''` 會不會關閉 stdin、`cwd` 有沒有生效、`timeoutMs` 到了會不會 reject、binary 不存在時是不是 ENOENT reject | 最小的 Claude Code mod，在 `prompt.submit` 呼叫 agy | §5.3 | 待測 |
+| 1 | `$.process.run` 在 mod 裡跑 agy：`stdin: ''` 會不會關閉 stdin、`cwd` 有沒有生效、`timeoutMs` 到了會不會 reject、binary 不存在時是不是 ENOENT reject | 最小的 Claude Code mod，在 `prompt.submit` 呼叫 agy | §5.3 | ✅ 全部符合：`cwd` 生效；`stdin: ''` 會關閉 stdin（`cat` 1ms 就結束）；超過 `timeoutMs` 會 reject，訊息是 `…aborted: still running after Nms`，子程序也被結束（之後 `pgrep` 找不到 agy）；binary 不存在時 reject，訊息含 `ENOENT`。reject 的是 `HooksError`，沒有 `code` 欄位，要用 `String(err)` 記錄。agy 實際跑了 13.6 秒 |
 | 2 | `e.text` 裡貼上圖片、長文字的佔位格式 | 同一個 mod，把 `e.text` 原樣記到 debug log；實際貼一張圖和一段長文字 | §5.1 `cleanText` | ✅ 圖片是 `[Image #N]`。貼上的文字**不是**佔位字串，而是整段展開，前後包著 `<pasted_content id="…">` 和 `</pasted_content id="…">`（同一個 id，測試時貼了約 1,400 字）。Claude Code 自己的通知是 `isMeta: true`、`origin.kind: "task-notification"`，原本的過濾條件就會擋掉 |
-| 3 | 從 `prompt.submit` 呼叫 `$.clock.after(0, …)` 啟動的工作，在 dispatch 結束後會繼續跑完，`next(e)` 不會等它 | 同一個 mod，記下 hook 返回和 agy 結束的時間 | §5.2、D2 | 待測 |
+| 3 | 從 `prompt.submit` 呼叫 `$.clock.after(0, …)` 啟動的工作，在 dispatch 結束後會繼續跑完，`next(e)` 不會等它 | 同一個 mod，記下 hook 返回和 agy 結束的時間 | §5.2、D2 | ✅ hook 在 0ms 返回、`next(e)` 1ms 就 resolve；背景工作 12ms 後開始，跑了 18 秒全部完成，期間 Claude 照常回應 |
 | 4 | herdr 會不會跟著 symlink 載入 mod，改了 symlink 目標的檔案會不會重新載入 | 最小的 herdr mod，用 symlink 裝進 `~/.config/herdr-app/mods/` | D5 | ⚠️ 會載入（`mod.open` 開得起來），但**改了 symlink 目標的檔案不會重新載入**；同樣的修改在真的資料夾裡 2 秒內就重新載入。D5 改用 B |
 | 5 | `sqlite3 -readonly` 讀取會不會改到 `coach.db-shm`，讓 `watchFolder` 自己觸發自己 | 同一個 herdr mod 監看資料夾，再用 `sqlite3` 手動 INSERT | §7 | ❌ **會**：沒有任何 INSERT，幾秒內就被喚醒 35 次，變動的都是 `coach.db-shm`。`max(id)` 的檢查本身也是一次讀取，擋不住。改成忽略只有 `-shm` 變動的喚醒（§7）：實測閒置時停在 2 次，3 次 INSERT 剛好喚醒 3 次 |
 | 6 | 右側面板怎麼收合：herdr 本身有沒有支援，還是要自己做收合按鈕 | 同一個 herdr mod | §7 | ✅ herdr 本身支援：`layout.toggle {id}` 可以收合、展開 layout 裡的區塊（實測右側 Files/Changes 那一欄）。新的 mod 資料夾在 app 執行中**不會**自動放進 layout，面板會被放在哪裡要重開 herdr 才能確認，留到 Phase 2 |
 | 7 | Node 24 能不能直接執行 `.ts`，並 import 另一個 `.ts`（寫 `.ts` 副檔名） | 兩個暫時的 `.ts` 檔，用 `node` 執行 | §8.1 | ✅ Node 24.9 可以，`import type` 也可以；`enum` 會報錯，和預期一樣 |
 | 8 | `gemini-4-neon-high` 跑 50 句要多久、用掉多少配額 | 用 §8.4 的分類 prompt 跑一批 | §8.3 | **不在 Phase 0 做**，留到 Phase 3 第一步：結果要看分類 prompt，而 prompt 還是草案 |
 
-需要使用者在場：#2 要在 Claude Code 裡實際貼圖和長文字；#4–#6 要開 herdr app 看畫面。
+#1–#3 是在使用者送出的 prompt 裡實測（#2 需要實際貼圖和貼上文字）；#4–#6 在執行中的 herdr app 裡實測。
 
 ## 5. Phase 1：Claude Code mod
 
@@ -223,12 +223,12 @@ on('prompt.submit', ($, e, next) => {
 
 **agy**：
 - `$.process.run([agyPath, '-p', prompt, …flags], { cwd: emptyDir, stdin: '', timeoutMs: timeoutSec*1000 + 5000 })`
-  - `emptyDir`：`$.process.hookEnv()` 回傳的 `CLAUDE_PLUGIN_DATA` 底下的 `agy-cwd/`，用 `$.fs.write` 放一個 `.keep` 讓資料夾存在
+  - `emptyDir`：`$.process.hookEnv()` 回傳的 `CLAUDE_PLUGIN_DATA` 底下的 `agy-cwd/`，用 `$.fs.write` 放一個 `.keep` 讓資料夾存在（實測 `$.fs.write` 會自動建立上層資料夾；路徑是 `~/.claude/plugins/data/<plugin>-<來源>/`）
   - `stdin: ''`：寫入空字串後關閉 stdin，避免 agy 等待輸入
   - **不用** `terminal: true`：那會把 Claude 的終端畫面交給 agy，正好違反 §1 的限制
   - **不用** `sandbox: true`：那是 Claude 的 sandbox，可能擋掉 agy 的網路連線。agy 的安全性由它自己的 `--sandbox --mode plan` 加上空的 cwd 保證
 - agy 自己的 `--print-timeout ${timeoutSec}s` 和外層的 `timeoutMs` 兩層保護，兩者都從 `timeoutSec` 算，外層多給 5 秒
-- 整段包在 try/catch；`exitCode ≠ 0`、stdout 不是 JSON、`status ≠ SUCCESS`、缺少 `structured_output.rewritten`，一律記成 `status: "error"`
+- 整段包在 try/catch；`exitCode ≠ 0`、stdout 不是 JSON、`status ≠ SUCCESS`、缺少 `structured_output.rewritten`，一律記成 `status: "error"`。`$.process.run` reject 的是 `HooksError`，沒有 `code`，`error` 欄位用 `String(err)`（§4.2 #1）
 
 **haiku**（fallback）：
 - `$.model.complete({ model: 'haiku', system, prompt, schema, effort: 'low', timeoutMs })`
@@ -293,7 +293,7 @@ on('prompt.submit', ($, e, next) => {
 
 **決定：A。**
 
-查證（2026-12-10）：官方 api 文件〈Run work in the background〉寫的是 *"Work that outlives one event… runs on a timer"*；本機型別也寫明，`$.clock.after` 的 callback 會在 dispatch 結束後才執行。官方範例是從 `session.start` 啟動計時器，我們是從 `prompt.submit` 裡呼叫 `$.clock.after(0, …)`，API 支援這種用法，只是官方沒有示範，所以在 Phase 0 實測（§4.2 #3）。B 在官方的 `turn.complete` 範例裡出現過，但文件沒有說 hook 返回後這個 promise 還會不會繼續跑。一次跑一個的佇列是我們自己加的。
+查證（2026-12-10）：官方 api 文件〈Run work in the background〉寫的是 *"Work that outlives one event… runs on a timer"*；本機型別也寫明，`$.clock.after` 的 callback 會在 dispatch 結束後才執行。官方範例是從 `session.start` 啟動計時器，我們是從 `prompt.submit` 裡呼叫 `$.clock.after(0, …)`，API 支援這種用法，只是官方沒有示範，Phase 0 實測沒問題（§4.2 #3）。B 在官方的 `turn.complete` 範例裡出現過，但文件沒有說 hook 返回後這個 promise 還會不會繼續跑。一次跑一個的佇列是我們自己加的。
 
 ### D3. agy 呼叫用 `run` 還是 `spawn`
 
