@@ -1,10 +1,12 @@
 # english-coach 設計文件
 
-> 狀態：設計中，尚未實作。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），以上都在 2026-12-10 決定。D9 還沒決定，但不影響 Phase 1、2 開工。
+> 狀態：設計中，尚未實作。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
 
 ## 1. 目標
 
-每次在 Claude Code 送出英文 prompt 時，在背景把原文交給 Antigravity CLI（`agy`）改寫成母語人士的自然說法。改寫結果顯示在 herdr desktop app 的右側面板，格式是「原文 → 改寫 → 中文說明」，讓使用者邊用邊學。之後也要能回顧累積的紀錄，整理出「我最常犯的錯誤」。
+每次在 Claude Code 送出英文 prompt 時，在背景把原文交給 Antigravity CLI（`agy`）改寫成母語人士的自然說法。改寫結果顯示在 herdr desktop app 的右側面板，格式是「原文 → 改寫 → 中文說明」，讓使用者邊用邊學。之後也要能回顧累積的紀錄，整理出「我最常犯的錯誤」（Phase 3）。
+
+真正的目標是英文變好。錯誤率這類數字只是參考，回顧報告的重點是「我常犯什麼錯、正確要怎麼寫」。
 
 不能破壞的限制：
 - **Claude Code 畫面上不畫任何東西**：herdr 是看 Claude 的畫面內容判斷 agent 狀態（working/idle/blocked），所以 Claude Code mod 不能用 `$.ui.status`、`$.ui.toast`、pane 或 band。唯一的例外是使用者自己輸入的 `/english`。
@@ -49,6 +51,9 @@ english-coach/
     main.js  mod.json  diff.js      面板
     db.js                           SQL 組字串和跳脫（和 claude-mod 的 db.ts 規則相同）
     RECIPE.md  preview.png          herdr.dev/mods 格式
+  scripts/
+    review.ts                       回顧分析（Phase 3），用 node 直接執行
+    review.test.ts                  node --test
   docs/design.md
   README.md                         繁體中文
 ```
@@ -72,6 +77,7 @@ PRAGMA user_version = 1;
 - `id` 自動遞增，就是時間順序；「最新的 N 筆」用 `ORDER BY id DESC LIMIT N`，走主鍵，不管資料多少都很快。
 - 目前資料量（一年大約幾萬筆）不需要額外的索引。真的變慢時再對 `data->>'cwd'` 加 expression index。
 - `user_version` 是 schema 版本，以後要改結構時用來判斷。
+- Phase 3 會加一張 `review_item` 表，`user_version` 改成 2，見 §8.2。Phase 1、2 只讀寫 `log`，不受影響。
 
 ### 3.2 每一筆的 JSON
 
@@ -339,9 +345,22 @@ B 可以避開這些問題：
 
 統計時以「句」為單位：同一句出現 3 個冠詞錯誤只算 1 次，意思是「有幾句犯了這類錯」。
 
-### D9. 回顧分析從哪裡觸發、結果顯示在哪裡——**還沒決定**
+### D9. 回顧分析從哪裡觸發、結果顯示在哪裡
 
-選項：面板加一個「常犯錯誤」分頁、`/english review`、兩邊都做。分析結果要不要存起來（例如另一張 `review` 表），也一起決定。Phase 1、2 只負責把原文和改寫存好，不做回顧。
+回顧一次要把一週約 400 句交給比較強的 model，可能要跑幾十秒。
+
+- **A. 獨立 script**（`scripts/review.ts`），手動執行，結果寫回 SQLite，報告存成 Markdown 檔
+- **B. `/english review`**：hook 用 `$.clock.after` 在背景跑，結果非同步顯示。但 `command.run` hook 的時間預算撐不撐得住**未驗證**，也會和即時改寫搶同一個佇列
+- **C. 面板的「常犯錯誤」分頁**，按按鈕後由 herdr mod 用 `exec` 呼叫 agy。但 `exec` 能不能跑 60 秒以上**未驗證**，而且邏輯放在 herdr 的 JS 裡比較難測試
+
+**決定：A**（2026-12-10）。兩個未驗證的風險都避開了。之後想改成 B 或 C 觸發，也只是換個地方呼叫同一支 script。之後再用 launchd 排程每週自動跑一次（見 §8.6）。
+
+### D11. 回顧結果存到多細
+
+- **A. 每句一筆**（`review_item`）：記下每句犯了哪幾類錯，趨勢用 SQL 算
+- **B. 每次回顧一筆**：只存統計數字和歸納出來的規律
+
+**決定：A**（2026-12-10）。任何時間區間都能重算；改了分類清單之後，只要重新分析舊版本的那幾句。數字只是參考（§1），但留著每句的分類，報告才能舉出「你自己寫過的句子」當例子，這對學習最有用。
 
 ### D10. agy 用哪個 model
 
@@ -391,16 +410,128 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 - 驗證：每次修改後跑 `herdr-app check`，再到 app 裡實際試用。
 - 發布：照 AGENTS.md 的 RECIPE.md 格式（What you see / How it behaves / Built from / Watch out / Done when）加上 `preview.png`，repo 加上 topic `herdr-mod`。RECIPE 要寫明這個 mod 會執行 `sqlite3`、會讀 `~/.local/share/english-coach/`。
 
-## 8. 驗收（照原始規格）
+## 8. Phase 3：回顧分析
+
+照 D8、D9、D11 的決定：用獨立 script 讀 `log`，把每句分類後存進 `review_item`，再產生一份繁體中文報告。Phase 1、2 的程式都不用改。
+
+### 8.1 執行方式
+
+```
+node scripts/review.ts [--days 7] [--model gemini-4-neon-high] [--agy agy]
+```
+
+- Node 24 可以直接執行 `.ts`（type stripping），不用另外 build。跳脫函式直接 import `claude-mod/hooks/db.ts` 的那一個，所以 `db.ts` 只能用可以直接拿掉的 TS 語法（不能用 `enum`、`namespace`），import 也要寫 `.ts` 副檔名。**未驗證**，Phase 3 第一步先確認。
+- 讀寫 SQLite 的方式和 §3.3 一樣，都透過 `sqlite3` 指令。
+- 報告印到 stdout，同時存到 `~/.local/share/english-coach/reports/<YYYY-MM-DD>.md`。
+
+### 8.2 Schema 變更
+
+```sql
+CREATE TABLE IF NOT EXISTS review_item (
+  log_id INTEGER PRIMARY KEY REFERENCES log(id),
+  data   TEXT NOT NULL CHECK (json_valid(data))
+);
+PRAGMA user_version = 2;
+```
+
+`data` 的內容：
+
+```json
+{"types":["article","missing-auxiliary"],"taxonomy":1,"model":"gemini-4-neon-high","ts":"2026-12-17T08:00:00.000Z"}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `types` | 這句犯了哪幾類錯，值來自 D8 的分類清單，不重複。空陣列代表沒有錯 |
+| `taxonomy` | 分類清單的版本。清單改了就加 1，舊版本的句子會被重新分析 |
+| `model` | 分析時用的 model |
+| `ts` | 分析的時間 |
+
+寫入用 `INSERT OR REPLACE`，重跑時會直接覆蓋。
+
+### 8.3 流程
+
+1. **找出要分析的句子**：`log` 裡 `status = 'ok'` 的那些，條件是在 `review_item` 裡還沒有資料，或資料的 `taxonomy` 比目前版本舊。不限時間區間，所以第一次執行就會把累積的歷史全部補完。
+2. **不用 model 的情況**：`rewritten` 和 `original` 完全一樣時，直接存 `types: []`，不呼叫 agy。
+3. **分批分類**：每批 50 句，送出 `[{id, original, rewritten}]`，agy 回傳 `[{id, types}]`。
+   - 回傳裡不屬於這一批的 `id` 直接忽略。
+   - 不在分類清單裡的 type 改成 `other`。
+   - 有句子沒被回傳時，這句不寫入，下次執行再分析。
+   - 整批失敗（exitCode ≠ 0、timeout、回傳不是 JSON）時，把錯誤印到 stderr，繼續下一批。
+4. **統計**：用 SQL 算出最近 `--days` 天、各類錯誤各有幾句，也算出前一段同樣長度的期間，用來比較。單位是「句」（D8）。
+5. **寫報告**：取前 3 類錯誤，每類附上最多 5 句自己寫過的「原文 → 改寫」，交給 agy 寫出說明和練習重點（§8.4）。agy 失敗時只輸出統計數字，報告最後註明「說明產生失敗」。
+
+agy 的指令和 §4 相同，只是 `--model` 改用 `--model` 參數的值（預設 `gemini-4-neon-high`，D10），並調高 `--print-timeout`。neon-high 跑 50 句要多久、會用掉多少配額，都還沒實測，所以 timeout 和每批句數要在 Phase 3 第一步實測後再定。
+
+### 8.4 Prompt 和 schema（草案，實作時再調）
+
+**分類**：
+
+> You are an English writing teacher. For each item, compare `original` (written by a non-native developer) with `rewritten` (a native rewrite). List which error types the original contains, using only these types: <D8 的清單，含定義>. Count each type at most once per item. Ignore changes that are purely stylistic and not errors. Output JSON only.
+
+```json
+{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"types":{"type":"array","items":{"type":"string"}}},"required":["id","types"],"additionalProperties":false}}},"required":["items"],"additionalProperties":false}
+```
+
+**報告**：
+
+> You are an English writing teacher for a Taiwanese software engineer. For each error type below, using the learner's own sentences as examples, write in Traditional Chinese: a one-sentence rule, the most common wrong pattern in these examples, and a short tip to remember it. Finally pick ONE type as next week's focus and explain why. Output JSON only.
+
+```json
+{"type":"object","properties":{"sections":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string"},"rule":{"type":"string"},"pattern":{"type":"string"},"tip":{"type":"string"}},"required":["type","rule","pattern","tip"],"additionalProperties":false}},"focus":{"type":"object","properties":{"type":{"type":"string"},"why":{"type":"string"}},"required":["type","why"],"additionalProperties":false}},"required":["sections","focus"],"additionalProperties":false}
+```
+
+### 8.5 報告格式
+
+依照 §1，學習內容放前面，數字放最後，只當參考：
+
+```markdown
+# English Coach 回顧 2026-12-10 ～ 2026-12-17
+
+## 下週練習重點：缺少助動詞
+<why>
+
+## 1. 缺少助動詞（12 句）
+規則：<rule>
+你常這樣寫：<pattern>
+- it not work → it doesn't work
+- …
+記法：<tip>
+
+## 2. …
+
+---
+參考：分析 380 句，其中 41% 有錯（上期 47%）
+```
+
+組 Markdown 的是純函式（輸入統計結果和 agy 回傳的物件，輸出字串），方便測試。
+
+### 8.6 之後再做：自動排程
+
+用 launchd（`~/Library/LaunchAgents/*.plist`，`StartCalendarInterval`）每週跑一次。等手動跑過幾次、prompt 調好之後再加。到時候要注意：launchd 的 PATH 很少，`node`、`agy` 都要寫絕對路徑。
+
+### 8.7 測試（`node --test scripts/`）
+
+- 找出要分析的句子：沒分析過的、`taxonomy` 舊版本的、`status = error` 的（要排除）、已經是最新版本的（要排除）
+- agy 回傳的處理：`id` 不屬於這一批、type 不在清單裡、重複的 type、有句子沒被回傳、回傳不是 JSON
+- `original` 和 `rewritten` 相同時不呼叫 agy
+- 統計：一句犯 3 次冠詞只算 1 句；本期和上期的邊界
+- 報告：沒有錯誤、少於 3 類、報告產生失敗時只有數字
+- 端對端：暫存資料庫 + 假的 agy（一個印出固定 JSON 的 shell script，用 `--agy` 指定），跑兩次，第二次不會再呼叫分類
+
+## 9. 驗收（照原始規格）
 
 1. 在 herdr 的 pane 裡用 `claude` 送出 `i want you help me fix this bug it not work`，約 10 秒內右側面板出現改寫結果（實測的中位數約 7.4 秒），Claude 的回覆沒有變慢。
 2. herdr sidebar 上 Claude 的狀態（working/idle/blocked）判斷正常；Claude 畫面上沒有 mod 畫出來的東西。
 3. 把 `agyPath` 設成錯誤的路徑：Claude 照常運作，資料庫裡有 `status: "error"`（`ENOENT`）的那一筆，面板顯示這筆錯誤。
+4. （Phase 3）在真實的 `coach.db` 執行 `node scripts/review.ts`：`review_item` 補上所有成功的句子，報告的例子都是自己寫過的句子；馬上再跑一次，不會再呼叫分類。
 
-## 9. 不做的事
+## 10. 不做的事
 
 - 不替換或修改使用者送出的 prompt
 - 不在 Claude Code 畫面上畫任何東西（status line、toast、pane、band 都不用）
 - 不支援 Windows（依賴 `/usr/bin/sqlite3` 和 POSIX 路徑）
 - 不自動刪除舊資料；需要時手動 `DELETE`
-- Phase 1、2 不做回顧分析（D8、D9）
+- Phase 1、2 不做回顧分析（D8、D9）；回顧在 Phase 3 用獨立 script 做
+- Phase 3 先不自動排程（§8.6），也不在面板或 `/english` 顯示報告，報告就是一個 Markdown 檔
+- 不做練習題或間隔複習：報告只講規則和自己的例子，先看這樣夠不夠
