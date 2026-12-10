@@ -1,6 +1,6 @@
 # sidebar-coach 設計文件
 
-> 狀態：設計中，尚未實作。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
+> 狀態：設計中，尚未實作。目前在 Phase 0：實作前先驗證設計裡未確認的地方（§4.2）。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
 
 ## 1. 目標
 
@@ -127,7 +127,11 @@ CREATE TABLE IF NOT EXISTS log (
 - `-readonly` 可以讀 WAL 模式的資料庫
 - 寫入時的 `PRAGMA journal_mode=WAL` 會在 stdout 印出 `wal`，不影響結果
 
-## 4. Phase 0 結果（已完成）
+## 4. Phase 0：實作前的驗證
+
+設計裡標成「未驗證」的地方，在開始寫 Phase 1 之前先全部實測（只有 §4.2 #8 例外）。實測用丟棄式的 spike 程式，放在 repo 外面，不 commit。結果寫回這一節，再照結果修改相關章節。
+
+### 4.1 agy 實測（已完成）
 
 agy 1.5.26 用 Node `spawn` 在非 TTY 環境測試，cwd 是空的暫存資料夾：
 
@@ -154,7 +158,22 @@ agy -p <prompt> --output-format json --json-schema <schema>
 - 不加 `--effort`：model 名稱的 `-low` 後綴已經指定了推理深度，兩個都加時哪一個有效，agy 沒有說明。
 - 拿掉 `--mode plan` 只快了約 0.6 秒，所以保留 plan，讓 agy 維持唯讀。
 
-**未驗證**：以上是用 Node spawn 測的。`$.process.run` 在 mod 裡的實際行為，要在 Phase 1 第一步實測。
+以上是用 Node spawn 測的。`$.process.run` 在 mod 裡的實際行為見 §4.2 #1。
+
+### 4.2 待驗證項目（進行中）
+
+| # | 項目 | 怎麼測 | 影響的章節 | 結果 |
+|---|---|---|---|---|
+| 1 | `$.process.run` 在 mod 裡跑 agy：`stdin: ''` 會不會關閉 stdin、`cwd` 有沒有生效、`timeoutMs` 到了會不會 reject、binary 不存在時是不是 ENOENT reject | 最小的 Claude Code mod，在 `prompt.submit` 呼叫 agy | §5.3 | 待測 |
+| 2 | `e.text` 裡貼上圖片、長文字的佔位格式 | 同一個 mod，把 `e.text` 原樣記到 debug log；實際貼一張圖和一段長文字 | §5.1 `cleanText` | 待測 |
+| 3 | 從 `prompt.submit` 呼叫 `$.clock.after(0, …)` 啟動的工作，在 dispatch 結束後會繼續跑完，`next(e)` 不會等它 | 同一個 mod，記下 hook 返回和 agy 結束的時間 | §5.2、D2 | 待測 |
+| 4 | herdr 會不會跟著 symlink 載入 mod，改了 symlink 目標的檔案會不會重新載入 | 最小的 herdr mod，用 symlink 裝進 `~/.config/herdr-app/mods/` | D5 | 待測 |
+| 5 | `sqlite3 -readonly` 讀取會不會改到 `coach.db-shm`，讓 `watchFolder` 自己觸發自己 | 同一個 herdr mod 監看資料夾，再用 `sqlite3` 手動 INSERT | §7 | 待測 |
+| 6 | 右側面板怎麼收合：herdr 本身有沒有支援，還是要自己做收合按鈕 | 同一個 herdr mod | §7 | 待測 |
+| 7 | Node 24 能不能直接執行 `.ts`，並 import 另一個 `.ts`（寫 `.ts` 副檔名） | 兩個暫時的 `.ts` 檔，用 `node` 執行 | §8.1 | 待測 |
+| 8 | `gemini-4-neon-high` 跑 50 句要多久、用掉多少配額 | 用 §8.4 的分類 prompt 跑一批 | §8.3 | **不在 Phase 0 做**，留到 Phase 3 第一步：結果要看分類 prompt，而 prompt 還是草案 |
+
+需要使用者在場：#2 要在 Claude Code 裡實際貼圖和長文字；#4–#6 要開 herdr app 看畫面。
 
 ## 5. Phase 1：Claude Code mod
 
@@ -170,7 +189,7 @@ on('prompt.submit', ($, e, next) => {
 })
 ```
 
-先清掉佔位字串（`cleanText`，在 `filter.ts`）：貼上圖片或長文字時，Claude Code 會在 prompt 裡插入 `[Image #N]`、`[Pasted text #N +M lines]` 這類佔位字串。先把它們拿掉再算字數，送給 agy 和存進資料庫的也是清掉後的文字，避免改寫或回顧把佔位字串當成英文錯誤。圖片本身不會送給 agy。（`e.text` 裡實際的佔位格式 Unverified，實作時要先用真的 prompt 確認。）
+先清掉佔位字串（`cleanText`，在 `filter.ts`）：貼上圖片或長文字時，Claude Code 會在 prompt 裡插入 `[Image #N]`、`[Pasted text #N +M lines]` 這類佔位字串。先把它們拿掉再算字數，送給 agy 和存進資料庫的也是清掉後的文字，避免改寫或回顧把佔位字串當成英文錯誤。圖片本身不會送給 agy。（`e.text` 裡實際的佔位格式未驗證，見 §4.2 #2。）
 
 過濾條件（`filter.ts`，純函式，要寫單元測試）：
 - `e.command` 有值：slash command，不處理
@@ -273,7 +292,7 @@ on('prompt.submit', ($, e, next) => {
 
 **決定：A。**
 
-查證（2026-12-10）：官方 api 文件〈Run work in the background〉寫的是 *"Work that outlives one event… runs on a timer"*；本機型別也寫明，`$.clock.after` 的 callback 會在 dispatch 結束後才執行。官方範例是從 `session.start` 啟動計時器，我們是從 `prompt.submit` 裡呼叫 `$.clock.after(0, …)`，API 支援這種用法，只是官方沒有示範。B 在官方的 `turn.complete` 範例裡出現過，但文件沒有說 hook 返回後這個 promise 還會不會繼續跑。一次跑一個的佇列是我們自己加的。
+查證（2026-12-10）：官方 api 文件〈Run work in the background〉寫的是 *"Work that outlives one event… runs on a timer"*；本機型別也寫明，`$.clock.after` 的 callback 會在 dispatch 結束後才執行。官方範例是從 `session.start` 啟動計時器，我們是從 `prompt.submit` 裡呼叫 `$.clock.after(0, …)`，API 支援這種用法，只是官方沒有示範，所以在 Phase 0 實測（§4.2 #3）。B 在官方的 `turn.complete` 範例裡出現過，但文件沒有說 hook 返回後這個 promise 還會不會繼續跑。一次跑一個的佇列是我們自己加的。
 
 ### D3. agy 呼叫用 `run` 還是 `spawn`
 
@@ -302,7 +321,7 @@ WHERE instr(data->>'cwd' || '/', <root> || '/') = 1
 - **A. symlink**：`ln -s <repo>/herdr-mod/sidebar-coach ~/.config/herdr-app/mods/sidebar-coach`。改了就生效，但 **herdr 是否跟隨 symlink、是否監看 symlink 目標的變動，都還沒驗證**。
 - **B. `scripts/install-herdr-mod.sh` 複製檔案**：一定可以用，但每次改完都要重新跑一次。
 
-**決定：先試 A**，Phase 2 第一步就驗證；不行就改用 B。
+**決定：先試 A**，在 Phase 0 驗證（§4.2 #4）；不行就改用 B。
 
 ### D6. agy 的 conversation 越存越多
 
@@ -413,10 +432,10 @@ B 可以避開這些問題：
 
 API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `herdr.d.ts`。
 
-- `mod.json`：`{ "place": "right", "size": 360 }`。收合用 herdr 本身的區塊收合功能；如果 layout 不支援，就在標題列放一個收合按鈕，把內容縮成一條窄欄。**收合的確切做法未驗證**，Phase 2 再確認。
+- `mod.json`：`{ "place": "right", "size": 360 }`。收合用 herdr 本身的區塊收合功能；如果 layout 不支援，就在標題列放一個收合按鈕，把內容縮成一條窄欄。**收合的確切做法未驗證**，見 §4.2 #6。
 - `main.js`：`class SidebarCoach extends View`
   - `init`：`if (checking()) return;` 之後，用 `cx.spawn` 跑一個迴圈：`await watchFolder(dataDir)` → `reload()` → `cx.notify()`。啟動時先讀一次。寫入時 `coach.db-wal` 會變動，所以監看整個資料夾就能收到通知。
-    - 防止自己觸發自己：`-readonly` 讀取也會寫 `coach.db-shm`，可能讓 `watchFolder` 再次觸發，變成無限迴圈（未驗證，Phase 2 實測）。所以每次被喚醒先跑 `SELECT max(id) FROM log`，和上次一樣就不查、不重畫。`log` 只會 INSERT，所以 `max(id)` 沒變就代表沒有新資料；手動 `DELETE`（§10）偵測不到，可以接受。
+    - 防止自己觸發自己：`-readonly` 讀取也會寫 `coach.db-shm`，可能讓 `watchFolder` 再次觸發，變成無限迴圈（未驗證，見 §4.2 #5）。所以每次被喚醒先跑 `SELECT max(id) FROM log`，和上次一樣就不查、不重畫。`log` 只會 INSERT，所以 `max(id)` 沒變就代表沒有新資料；手動 `DELETE`（§10）偵測不到，可以接受。
     - SQLite 官方的做法是 `PRAGMA data_version`，但它只能在**同一個連線**裡前後比較；面板每次都開一個新的 `sqlite3` 程序，所以用不了。`watchFolder` reject 時（例如資料夾不存在）改成 `cx.timer.every(5000)` polling，並用 `window()?.visible` 在視窗隱藏時暫停。
   - `reload`：`exec("sqlite3", ["-readonly", "-json", db, sql])`，最多取 200 筆，最新的在最前面。「目前專案」模式在 SQL 裡篩選（D4）。stdout 是空字串時當作沒有資料；資料庫還不存在時顯示空狀態。
   - `render`：
@@ -440,7 +459,7 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 node scripts/review.ts [--days 7] [--model gemini-4-neon-high] [--agy agy]
 ```
 
-- Node 24 可以直接執行 `.ts`（type stripping），不用另外 build。跳脫函式直接 import `claude-mod/hooks/sql.ts` 的那一個（`db.ts` 用到 `$`，Node 裡沒有，所以拆開），所以 `sql.ts` 只能用可以直接拿掉的 TS 語法（不能用 `enum`、`namespace`），import 也要寫 `.ts` 副檔名。**未驗證**，Phase 3 第一步先確認。
+- Node 24 可以直接執行 `.ts`（type stripping），不用另外 build。跳脫函式直接 import `claude-mod/hooks/sql.ts` 的那一個（`db.ts` 用到 `$`，Node 裡沒有，所以拆開），所以 `sql.ts` 只能用可以直接拿掉的 TS 語法（不能用 `enum`、`namespace`），import 也要寫 `.ts` 副檔名。**未驗證**，見 §4.2 #7。
 - 讀寫 SQLite 的方式和 §3.3 一樣，都透過 `sqlite3` 指令。
 - 報告印到 stdout，同時存到 `~/.local/share/sidebar-coach/reports/<YYYY-MM-DD>.md`。
 - **時區**：`ts` 照樣存 UTC。`--days N` 的區間是 `[現在 − N 天, 現在)`，上一期是 `[現在 − 2N 天, 現在 − N 天)`。檔名和報告標題的日期都用本機時區（UTC+8）。
@@ -482,7 +501,7 @@ PRAGMA user_version = 1;
 4. **統計**：用 SQL 算出最近 `--days` 天、各類錯誤各有幾句，也算出前一段同樣長度的期間，用來比較。單位是「句」（D8）。分母只算這段期間內已經有 `review_item` 的句子；還沒分析成功的不算進去，報告註明有幾句未分析。
 5. **寫報告**：取前 3 類錯誤，每類附上最多 5 句自己寫過的「原文 → 改寫」，交給 agy 寫出說明和練習重點（§8.4）。agy 失敗時只輸出統計數字，報告最後註明「說明產生失敗」。
 
-agy 的指令和 §4 相同，只是 `--model` 改用 `--model` 參數的值（預設 `gemini-4-neon-high`，D10），並調高 `--print-timeout`。neon-high 跑 50 句要多久、會用掉多少配額，都還沒實測，所以 timeout 和每批句數要在 Phase 3 第一步實測後再定。
+agy 的指令和 §4 相同，只是 `--model` 改用 `--model` 參數的值（預設 `gemini-4-neon-high`，D10），並調高 `--print-timeout`。neon-high 跑 50 句要多久、會用掉多少配額，都還沒實測，所以 timeout 和每批句數要在 Phase 3 第一步實測後再定（§4.2 #8）。
 
 ### 8.4 Prompt 和 schema（草案，實作時再調）
 
