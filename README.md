@@ -1,0 +1,48 @@
+# sidebar-coach
+
+在 Claude Code 送出英文 prompt 時，背景把原文交給 Antigravity CLI（`agy`）改寫成母語人士的說法，並把「原文 → 改寫 → 中文說明」存進本機 SQLite（`~/.local/share/sidebar-coach/coach.db`），讓你邊用邊學。prompt 本身原封不動、立刻送出，Claude Code 畫面上不會多出任何東西。設計細節見 [docs/design.md](docs/design.md)。
+
+目前完成 Phase 1（Claude Code mod）。需要 `/usr/bin/sqlite3` 和 `agy`（或改用 `haiku`）。
+
+## 開發
+
+```
+claude --plugin-dir ./claude-mod
+```
+
+第一次載入時 Claude Code 會把型別檔寫到 `claude-mod/.claude-plugin/types/`（已被 git 忽略），`typecheck` 需要它。
+
+```
+npm test            # node --test：sql.ts 搭配真的 sqlite3
+npm run test:mod    # claude plugin test claude-mod
+npm run typecheck   # tsc -p claude-mod
+claude plugin validate claude-mod
+```
+
+## 安裝
+
+```
+/plugin install sidebar-coach --marketplace <owner>/sidebar-coach
+```
+
+## 設定（userConfig）
+
+| 欄位 | 預設 | 說明 |
+|---|---|---|
+| `provider` | `agy` | `agy` 或 `haiku`（haiku 會算進這個 session 的花費） |
+| `agyPath` | `agy` | agy 的名稱（從 PATH 找）或絕對路徑 |
+| `agyModel` | `gemini-4-hydrogen-low` | 傳給 `agy --model`；留空就不傳，改用 agy 自己的設定 |
+| `timeoutSec` | `60` | agy 的逾時秒數 |
+
+## 使用
+
+- 直接用 Claude Code。每筆改寫都會寫進 `coach.db`。
+- `/english`：列出最近 10 筆（只顯示給你，Claude 讀不到）。
+
+## 注意
+
+每次呼叫 agy 都會在 agy 留下一個 conversation，累積多了可以手動清理：
+
+```
+agy conversations clean
+```

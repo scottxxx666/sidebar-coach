@@ -1,0 +1,33 @@
+{
+  "name": "sidebar-coach",
+  "version": "0.1.0",
+  "author": { "name": "Scott Kao" },
+  "description": "Rewrites the English prompts you send in the background and logs the result to a local SQLite file for learning.",
+  "userConfig": {
+    "provider": {
+      "type": "string",
+      "title": "Provider",
+      "description": "Which backend rewrites your prompt: agy (Antigravity CLI) or haiku (counts toward this session's usage).",
+      "options": ["agy", "haiku"],
+      "default": "agy"
+    },
+    "agyPath": {
+      "type": "string",
+      "title": "agy path",
+      "description": "The agy binary: a name on PATH or an absolute path.",
+      "default": "agy"
+    },
+    "agyModel": {
+      "type": "string",
+      "title": "agy model",
+      "description": "Model passed to agy --model. Leave empty to use agy's own setting.",
+      "default": "gemini-4-hydrogen-low"
+    },
+    "timeoutSec": {
+      "type": "number",
+      "title": "Timeout (seconds)",
+      "description": "How long agy may take before it is given up on.",
+      "default": 60
+    }
+  }
+}

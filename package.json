@@ -1,0 +1,13 @@
+{
+  "name": "sidebar-coach",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:mod": "claude plugin test claude-mod",
+    "typecheck": "tsc -p claude-mod"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

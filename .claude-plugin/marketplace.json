@@ -1,0 +1,5 @@
+{
+  "name": "sidebar-coach",
+  "owner": { "name": "Scott Kao" },
+  "plugins": [{ "name": "sidebar-coach", "source": "./claude-mod" }]
+}
