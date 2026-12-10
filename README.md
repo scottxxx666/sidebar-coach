@@ -21,6 +21,17 @@ claude plugin validate claude-mod
 
 ## 安裝
 
+從本機 repo 安裝（之後每個 Claude Code session 都會載入，不用再加 `--plugin-dir`）：
+
+```
+claude plugin marketplace add ~/code/sidebar-coach
+claude plugin install sidebar-coach@sidebar-coach
+```
+
+`claude plugin list` 顯示它直接從 `~/code/sidebar-coach/claude-mod` 讀取。已經開著的 session 要重開才會載入。裝好之後不要再加 `--plugin-dir`，以免載入兩次。設定用 `/plugin configure sidebar-coach@sidebar-coach`，沒設定時用預設值。
+
+從 GitHub 安裝：
+
 ```
 /plugin install sidebar-coach --marketplace <owner>/sidebar-coach
 ```
