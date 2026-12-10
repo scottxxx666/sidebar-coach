@@ -2,7 +2,7 @@
 
 在 Claude Code 送出英文 prompt 時，背景把原文交給 Antigravity CLI（`agy`）改寫成母語人士的說法，並把「原文 → 改寫 → 中文說明」存進本機 SQLite（`~/.local/share/sidebar-coach/coach.db`），讓你邊用邊學。prompt 本身原封不動、立刻送出，Claude Code 畫面上不會多出任何東西。設計細節見 [docs/design.md](docs/design.md)。
 
-目前完成 Phase 1（Claude Code mod）。需要 `/usr/bin/sqlite3` 和 `agy`（或改用 `haiku`）。
+目前完成 Phase 1（Claude Code mod）和 Phase 2（herdr 右側面板，尚未在 app 裡驗收）。需要 `/usr/bin/sqlite3` 和 `agy`（或改用 `haiku`）。
 
 ## 開發
 
@@ -13,7 +13,7 @@ claude --plugin-dir ./claude-mod
 第一次載入時 Claude Code 會把型別檔寫到 `claude-mod/.claude-plugin/types/`（已被 git 忽略），`typecheck` 需要它。
 
 ```
-npm test            # node --test：sql.ts 搭配真的 sqlite3
+npm test            # node --test：sql.ts、herdr-mod 的純函式（搭配真的 sqlite3）
 npm run test:mod    # claude plugin test claude-mod
 npm run typecheck   # tsc -p claude-mod
 claude plugin validate claude-mod
@@ -24,6 +24,17 @@ claude plugin validate claude-mod
 ```
 /plugin install sidebar-coach --marketplace <owner>/sidebar-coach
 ```
+
+### herdr 面板
+
+herdr 不會跟著 symlink 重新載入（design.md D5），所以改完 `herdr-mod/` 要重新複製：
+
+```
+./scripts/install-herdr-mod.sh
+herdr-app check ~/.config/herdr-app/mods/sidebar-coach
+```
+
+第一次安裝後要重開 herdr，面板才會放進 layout。
 
 ## 設定（userConfig）
 

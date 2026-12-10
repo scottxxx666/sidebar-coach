@@ -1,0 +1,35 @@
+const TOKEN = /\s+|[\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*|[^\s]/gu;
+
+/**
+ * Word-level LCS diff. Returns the tokens of `rewritten` (words, punctuation and
+ * whitespace) with `changed: true` for the ones not in the shared subsequence with
+ * `original`. Joining the token texts gives `rewritten` back exactly.
+ */
+export function diffWords(original, rewritten) {
+  const isSpace = (s) => /^\s/.test(s);
+  const a = (original ?? "").match(TOKEN)?.filter((t) => !isSpace(t)) ?? [];
+  const tokens = (rewritten ?? "").match(TOKEN) ?? [];
+  const b = tokens.filter((t) => !isSpace(t));
+
+  // lcs[i][j]: LCS length of a[i..] and b[j..]
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const kept = new Array(b.length).fill(false);
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      kept[j] = true;
+      i++;
+      j++;
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
+    else j++;
+  }
+
+  let w = 0;
+  return tokens.map((text) => (isSpace(text) ? { text, changed: false } : { text, changed: !kept[w++] }));
+}

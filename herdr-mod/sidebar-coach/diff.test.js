@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { diffWords } from "./diff.js";
+
+const joined = (tokens) => tokens.map((t) => t.text).join("");
+const changed = (tokens) => tokens.filter((t) => t.changed).map((t) => t.text);
+
+test("identical strings: nothing changed", () => {
+  const out = diffWords("fix the bug", "fix the bug");
+  assert.deepEqual(changed(out), []);
+  assert.equal(joined(out), "fix the bug");
+});
+
+test("insertion", () => {
+  const out = diffWords("fix bug", "fix the bug");
+  assert.deepEqual(changed(out), ["the"]);
+  assert.equal(joined(out), "fix the bug");
+});
+
+test("replacement", () => {
+  const out = diffWords("it not work", "it doesn't work");
+  assert.deepEqual(changed(out), ["doesn't"]);
+});
+
+test("case change counts as changed", () => {
+  assert.deepEqual(changed(diffWords("it not work", "It doesn't work")), ["It", "doesn't"]);
+});
+
+test("deletion only: nothing in the rewrite is flagged", () => {
+  const out = diffWords("please fix the the bug", "please fix the bug");
+  assert.deepEqual(changed(out), []);
+  assert.equal(joined(out), "please fix the bug");
+});
+
+test("punctuation change", () => {
+  const out = diffWords("fix it", "Fix it.");
+  assert.deepEqual(changed(out), ["Fix", "."]);
+  assert.equal(joined(out), "Fix it.");
+});
+
+test("whitespace and newlines are preserved and never flagged", () => {
+  const text = "a  b\n\tc";
+  const out = diffWords("x", text);
+  assert.equal(joined(out), text);
+  assert.deepEqual(changed(out), ["a", "b", "c"]);
+});
+
+test("Chinese and emoji survive", () => {
+  const text = "修正 bug 🚀";
+  assert.equal(joined(diffWords("bug", text)), text);
+});
+
+test("empty input", () => {
+  assert.deepEqual(diffWords("", ""), []);
+  assert.deepEqual(diffWords("abc", ""), []);
+  const out = diffWords("", "new text");
+  assert.deepEqual(changed(out), ["new", "text"]);
+  assert.equal(joined(out), "new text");
+  assert.deepEqual(diffWords(undefined, undefined), []);
+});

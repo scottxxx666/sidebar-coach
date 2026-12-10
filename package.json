@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test \"test/**/*.test.ts\" \"herdr-mod/**/*.test.js\"",
     "test:mod": "claude plugin test claude-mod",
     "typecheck": "tsc -p claude-mod"
   },
