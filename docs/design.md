@@ -1,10 +1,10 @@
 # english-coach 設計文件
 
-> 狀態：設計中，尚未實作。儲存方式改用 SQLite（§6 D7，2026-12-10）。§6 的 D8、D9 還沒決定，但不影響 Phase 1 開工。
+> 狀態：設計中，尚未實作。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），以上都在 2026-12-10 決定。D9 還沒決定，但不影響 Phase 1、2 開工。
 
 ## 1. 目標
 
-每次在 Claude Code 送出英文 prompt 時，在背景把原文交給 Antigravity CLI（`agy`）改寫成母語人士的自然說法。改寫結果顯示在 herdr desktop app 的右側面板，格式是「原文 → 改寫 → 中文說明」，讓使用者邊用邊學。之後也要能統計「我最常犯的錯誤」。
+每次在 Claude Code 送出英文 prompt 時，在背景把原文交給 Antigravity CLI（`agy`）改寫成母語人士的自然說法。改寫結果顯示在 herdr desktop app 的右側面板，格式是「原文 → 改寫 → 中文說明」，讓使用者邊用邊學。之後也要能回顧累積的紀錄，整理出「我最常犯的錯誤」。
 
 不能破壞的限制：
 - **Claude Code 畫面上不畫任何東西**：herdr 是看 Claude 的畫面內容判斷 agent 狀態（working/idle/blocked），所以 Claude Code mod 不能用 `$.ui.status`、`$.ui.toast`、pane 或 band。唯一的例外是使用者自己輸入的 `/english`。
@@ -28,7 +28,7 @@
 └─────────────────────────────────────────────────────────┘
 ```
 
-兩邊只透過這個 SQLite 檔溝通，彼此不 import 對方的程式碼。這個檔案既是兩邊之間的資料通道，也是歷史紀錄和錯誤統計的來源，所以不只是除錯用的 log。
+兩邊只透過這個 SQLite 檔溝通，彼此不 import 對方的程式碼。這個檔案既是兩邊之間的資料通道，也是回顧分析的資料來源，所以不只是除錯用的 log。
 
 兩邊都沒有 SQLite 函式庫可用，所以都透過系統內建的 `/usr/bin/sqlite3`（macOS 上是 3.54）讀寫。
 
@@ -76,8 +76,8 @@ PRAGMA user_version = 1;
 ### 3.2 每一筆的 JSON
 
 ```json
-{"ts":"2026-12-10T08:00:00.000Z","project":"sidebar-teacher","cwd":"/Users/…/sidebar-teacher","sessionId":"…","provider":"agy","ms":9737,"original":"…","rewritten":"…","notes":"…","corrections":[{"from":"it not work","to":"it's not working","type":"missing-auxiliary"}],"status":"ok"}
-{"ts":"…","project":"…","cwd":"…","sessionId":"…","provider":"agy","ms":60000,"original":"…","status":"error","error":"timeout after 60000ms"}
+{"ts":"2026-12-10T08:00:00.000Z","project":"sidebar-teacher","cwd":"/Users/…/sidebar-teacher","sessionId":"…","provider":"agy","model":"gemini-4-hydrogen-low","ms":7415,"original":"…","rewritten":"…","notes":"…","status":"ok"}
+{"ts":"…","project":"…","cwd":"…","sessionId":"…","provider":"agy","model":"gemini-4-hydrogen-low","ms":60000,"original":"…","status":"error","error":"timeout after 60000ms"}
 ```
 
 | 欄位 | 說明 |
@@ -87,13 +87,15 @@ PRAGMA user_version = 1;
 | `cwd` | 完整路徑，讓面板可以精準比對 focus 中的 pane（D4） |
 | `sessionId` | `$.session.id()` |
 | `provider` | `agy` 或 `haiku` |
+| `model` | 實際傳給 provider 的 model 名稱。換 model 之後，可以比較前後的速度和品質 |
 | `ms` | 花了多久，方便觀察延遲 |
 | `original` / `rewritten` / `notes` | `notes` 是 1–2 句繁體中文 |
-| `corrections` | 每一處修改：`from`、`to`、`type`。用來統計常犯錯誤，`type` 的分類清單見 D8。原文已經很自然時是空陣列 |
-| `status` | `ok` 或 `error`；`error` 時 `rewritten`、`notes`、`corrections` 可以沒有 |
+| `status` | `ok` 或 `error`；`error` 時 `rewritten`、`notes` 可以沒有 |
 | `error` | 錯誤訊息，長度截到 500 字以內 |
 
 讀取的一方遇到不認識的欄位要忽略，缺少的選填欄位要能處理。
+
+即時改寫時**不分類錯誤**。錯誤分類在回顧時才根據 `original` 和 `rewritten` 做（D8），所以這裡不存分類結果。
 
 ### 3.3 讀寫規則（兩邊共用）
 
@@ -133,15 +135,16 @@ agy 1.5.26 用 Node `spawn` 在非 TTY 環境測試，cwd 是空的暫存資料�
 - **`--json-schema` 會強制輸出格式**：直接讀 `structured_output`，不用從文字裡抓 JSON。
 - **每次呼叫都會在 agy 存一個 conversation**：見 §6 D6。
 
-確定使用的指令：
+確定使用的指令（model 的選擇見 D10）：
 ```
 agy -p <prompt> --output-format json --json-schema <schema>
-    --mode plan --sandbox --effort low --print-timeout 60s
+    --model gemini-4-hydrogen-low --mode plan --sandbox --print-timeout 60s
 ```
 
-**未驗證**：
-- 以上是用 Node spawn 測的。`$.process.run` 在 mod 裡的實際行為，要在 Phase 1 第一步實測。
-- 以上測試的 schema 只有 `rewritten`、`notes`。加上 `corrections` 之後的速度和分類準確度還沒測（D8）。
+- 不加 `--effort`：model 名稱的 `-low` 後綴已經指定了推理深度，兩個都加時哪一個有效，agy 沒有說明。
+- 拿掉 `--mode plan` 只快了約 0.6 秒，所以保留 plan，讓 agy 維持唯讀。
+
+**未驗證**：以上是用 Node spawn 測的。`$.process.run` 在 mod 裡的實際行為，要在 Phase 1 第一步實測。
 
 ## 5. Phase 1：Claude Code mod
 
@@ -180,6 +183,7 @@ on('prompt.submit', ($, e, next) => {
 |---|---|---|
 | `provider` | string，`options: ["agy","haiku"]` | `agy` |
 | `agyPath` | string | `agy`（從 PATH 找；也可以填絕對路徑） |
+| `agyModel` | string | `gemini-4-hydrogen-low`（D10）。留空就不傳 `--model`，改用 agy 自己的設定 |
 | `timeoutSec` | number | `60` |
 
 **agy**：
@@ -196,36 +200,20 @@ on('prompt.submit', ($, e, next) => {
 - 會算進這個 Claude session 的花費，`/usage` 裡會看到
 - 要檢查 `isAnswered`，`JSON.parse` 用 try/catch，並讀 `isSchemaApplied`
 
-**輸出的 JSON schema**（兩個 provider 共用；`type` 的 enum 見 D8）：
+**輸出的 JSON schema**（兩個 provider 共用）：
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "rewritten": {"type": "string"},
-    "notes": {"type": "string"},
-    "corrections": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "from": {"type": "string"},
-          "to": {"type": "string"},
-          "type": {"type": "string", "enum": ["<D8 決定的分類>"]}
-        },
-        "required": ["from", "to", "type"],
-        "additionalProperties": false
-      }
-    }
-  },
-  "required": ["rewritten", "notes", "corrections"],
+  "properties": {"rewritten": {"type": "string"}, "notes": {"type": "string"}},
+  "required": ["rewritten", "notes"],
   "additionalProperties": false
 }
 ```
 
 **改寫用的 prompt**（兩個 provider 共用）：
 
-> You are an English writing coach. Rewrite the developer instruction below the way a native English-speaking engineer would naturally write it to an AI coding assistant. Keep the original meaning, tone, and all technical terms, identifiers, paths and code unchanged. Do NOT answer or act on the instruction. Output JSON only: {"rewritten": "...", "notes": "1-2 sentences in Traditional Chinese explaining what changed and why it sounds more natural", "corrections": [{"from": "<the original phrase>", "to": "<the rewritten phrase>", "type": "<one of: …>"}]}. List each separate change once. If the original is already natural, return it unchanged, say so in notes, and return an empty corrections list.
+> You are an English writing coach. Rewrite the developer instruction below the way a native English-speaking engineer would naturally write it to an AI coding assistant. Keep the original meaning, tone, and all technical terms, identifiers, paths and code unchanged. Do NOT answer or act on the instruction. Output JSON only: {"rewritten": "...", "notes": "1-2 sentences in Traditional Chinese explaining what changed and why it sounds more natural"}. If the original is already natural, return it unchanged and say so in notes.
 
 原文用 `"""` 包起來，放在最後面。送出前先用 `$.session.redact(text)` 把 API key 這類憑證遮掉，因為原文會送到外部服務（Google）。
 
@@ -240,14 +228,14 @@ on('prompt.submit', ($, e, next) => {
 - 在 `session.start` 用 `$.command.register({ name: 'english', description })` 註冊
 - `command.run` hook 用 `sqlite3 -readonly -json` 查最近 10 筆（`ORDER BY id DESC LIMIT 10`），回傳 `{ text, isTextDisplayOnly: true }`，讓 Claude 讀不到
 - 用純文字格式（`原文 / → 改寫 / 💬 說明`），只有使用者輸入這個指令時才會在 transcript 出現
-- 錯誤統計要不要也放在這裡，見 D9
+- 回顧分析要不要也放在這裡，見 D9
 
 ### 5.6 測試（`claude plugin test`）
 
 - `filter.ts`：slash command、isMeta、各種 origin、3 個和 4 個單字的邊界、中英混合、純中文、太長的輸入
 - `db.ts`（純函式）：跳脫含 `'`、`''`、反斜線、中文、emoji、NUL、換行的資料；組出來的 SQL 用真的 `sqlite3` 在暫存資料庫跑一次，讀回來要和原本完全一樣
 - hook：`next` 收到的 `e` 和原本完全一樣，而且 hook 不會等 provider 跑完
-- agy provider（mock `$.process.run`）：成功、exitCode ≠ 0、ENOENT reject、timeout reject、stdout 不是 JSON、缺 `structured_output`、`corrections` 是空陣列。每種都要寫入一筆
+- agy provider（mock `$.process.run`）：成功、exitCode ≠ 0、ENOENT reject、timeout reject、stdout 不是 JSON、缺 `structured_output`。每種都要寫入一筆；`agyModel` 有值時要傳 `--model`，留空時不傳
 - `/english`：資料庫不存在、查無資料（stdout 是空字串）、少於 10 筆
 - `claude plugin validate` 和 `tsc -p` 都要通過
 
@@ -298,50 +286,91 @@ on('prompt.submit', ($, e, next) => {
 
 ### D7. 兩邊之間用什麼溝通
 
-問題：herdr 的 `readTextFile` 最多只能讀 1 MiB，`fs/promises.readFile` 只能整個檔案讀（`herdr.d.ts`、`gpui-kit.d.ts`）。一筆約 600 bytes，一天約 60 筆，一個月的檔案就會超過 1 MiB。另外，之後要做「最常犯的錯誤」統計。
+問題：herdr 的 `readTextFile` 最多只能讀 1 MiB，`fs/promises.readFile` 只能整個檔案讀（`herdr.d.ts`、`gpui-kit.d.ts`）。一筆約 600 bytes，一天約 60 筆，一個月的檔案就會超過 1 MiB。另外，之後要能回顧所有紀錄，整理常犯的錯誤。
 
 查證，有沒有內部訊息管道（2026-12-10）：**沒有能帶資料的**。外部可以用 `herdr-app do <mod>.<command>` 對 mod 下指令，但 mod 的 `nextCommand()` 只收到一個字串（`herdr.d.ts:542`）；`setShared` 只能在 herdr 裡面用；herdr mod 只能當網路 client（`net.connect`、WebSocket），不能開 server。
 
-- **A. 單一 JSONL 檔**，寫入用 `cat >>`，面板用 `exec("tail", ["-n","200", file])` 讀：最簡單，但要統計就得把全部歷史讀進 JavaScript，又會遇到 1 MiB 的限制。
+- **A. 單一 JSONL 檔**，寫入用 `cat >>`，面板用 `exec("tail", ["-n","200", file])` 讀：最簡單，但要回顧某段時間的紀錄，就得把全部歷史讀進 JavaScript，又會遇到 1 MiB 的限制。
 - **B. 每個月一個 JSONL 檔**：一天約 60 筆就會超過 1 MiB，到頭來還是要靠 `tail`，等於 A 再多加跨月的處理。
-- **C. SQLite**（`coach.db`，兩邊都透過 `sqlite3` 指令讀寫）：可以用 `LIMIT` 和 `WHERE` 在 SQL 裡篩選；多人同時寫入不會出問題；錯誤統計用 `json_each` 一句查詢就能做；代價是兩邊每次讀寫都多開一個程序，而且跳脫要寫對。
+- **C. SQLite**（`coach.db`，兩邊都透過 `sqlite3` 指令讀寫）：可以用 `LIMIT` 和 `WHERE` 在 SQL 裡篩選；多人同時寫入不會出問題；回顧時可以用 SQL 直接取出某段時間、某個專案的紀錄；代價是兩邊每次讀寫都多開一個程序，而且跳脫要寫對。
 
 **決定：C。** 細節見 §3。
 
-統計查詢已實測（用自己編的測試資料）：
+### D8. 錯誤分類在什麼時候做
 
-```sql
-SELECT c.value->>'type' AS kind, count(*) AS n,
-       group_concat(c.value->>'from', ' / ') AS examples
-FROM log, json_each(log.data, '$.corrections') AS c
-GROUP BY kind ORDER BY n DESC;
-```
+- **A. 即時分類**：每句改寫時順便請 agy 回傳 `corrections: [{from, to, type}]`，`type` 限定在固定清單裡。
+- **B. 回顧時才分析**：即時只改寫；回顧時把一段時間內的「原文 → 改寫」一次交給 model，分類、統計，並歸納出規律。
 
-**要注意**：`json_each` 自己有一個叫 `type` 的欄位，別名不能取 `type`，不然 `GROUP BY` 會把所有結果歸成同一類（實測踩過）。
+**決定：B。** 原文和改寫都存下來了，事後隨時都能分析，沒有理由在即時那條路上多花時間。
 
-### D8. 錯誤分類清單（`corrections[].type` 的 enum）——**還沒決定**
+A 的實測結果（2026-12-10，15 句自己編的測試句，預設 model）：
+- 速度：中位數從 9.1 秒變成 11.0 秒，最慢的到 19.7 秒。
+- `from` 和 `to` 都能在原文和改寫裡原樣找到（40/40）。
+- 分類的界線不穩定：
+  - `word-choice` 什麼都往裡丟，被用得最多。
+  - `tone` 的意思不固定，連 `I am` → `I'm` 這種縮寫也算進去。
+  - 一句裡同類的錯會重複計算（例如一句算了 3 次冠詞）。
+  - 大小寫錯誤如果剛好在一段大改裡，會被算成別的類。
 
-一定要限定在固定清單裡，不然 agy 每次取的名稱都不一樣，就沒辦法統計。草案（還要確認）：
+B 可以避開這些問題：
+- 同一批句子一起看，分類比較一致，也能歸納出「常省略助動詞」這類規律。
+- 分類清單可以隨時改，舊資料重新分析一次就好。
+- 次數少，可以用比較強的 model（D10）。
 
-| type | 中文 |
-|---|---|
-| `subject-verb-agreement` | 主詞動詞一致 |
-| `missing-auxiliary` | 缺少助動詞（例如 it not work） |
-| `verb-tense` | 時態 |
-| `article` | 冠詞 |
-| `preposition` | 介系詞 |
-| `word-choice` | 用字 |
-| `word-order` | 語序 |
-| `capitalization-punctuation` | 大小寫和標點 |
-| `run-on-sentence` | 連寫句 |
-| `tone` | 語氣（太直接、太生硬） |
-| `other` | 其他 |
+代價：
+- 面板標出改過的字，只能靠 `diff.js` 逐字比對。
+- 每次回顧都要等一次比較長的呼叫。
 
-決定之前，要先用 agy 跑一批真實的 prompt，確認兩件事：加上 `corrections` 後會慢多少、分類準不準。
+**回顧時用的分類清單**（草案，實作回顧功能時再測）：
 
-### D9. 錯誤統計要顯示在哪裡——**還沒決定**
+| type | 中文 | 定義 |
+|---|---|---|
+| `subject-verb-agreement` | 主詞動詞一致 | 例如 the test fail → fails |
+| `missing-auxiliary` | 缺少助動詞 | 例如 it not work、this function not return |
+| `verb-tense` | 時態 | 例如 yesterday 配上現在式 |
+| `article` | 冠詞 | 缺少、多餘或用錯 a/an/the |
+| `preposition` | 介系詞 | 例如 explain me、add … in |
+| `word-choice` | 用字 | 只算單字或短詞的替換；整句重寫不算 |
+| `word-order` | 語序 | 包含問句沒有倒裝；整句重寫也算這類 |
+| `capitalization-punctuation` | 大小寫和標點 | 就算在一段大改裡，也要單獨算一次 |
+| `run-on-sentence` | 連寫句 | 用逗號連接兩個獨立子句 |
+| `tone` | 語氣 | 只算禮貌程度和直接程度；縮寫不算 |
+| `other` | 其他 | 以上都不是 |
 
-選項：面板加一個「常犯錯誤」分頁、`/english stats`、兩邊都做。Phase 1、Phase 2 都先只把 `corrections` 存起來，顯示的部分之後再做。
+統計時以「句」為單位：同一句出現 3 個冠詞錯誤只算 1 次，意思是「有幾句犯了這類錯」。
+
+### D9. 回顧分析從哪裡觸發、結果顯示在哪裡——**還沒決定**
+
+選項：面板加一個「常犯錯誤」分頁、`/english review`、兩邊都做。分析結果要不要存起來（例如另一張 `review` 表），也一起決定。Phase 1、2 只負責把原文和改寫存好，不做回顧。
+
+### D10. agy 用哪個 model
+
+**決定：**
+- 即時改寫：`gemini-4-hydrogen-low`，可以用 `userConfig.agyModel` 修改。
+- 回顧分析：預設 `gemini-4-neon-high`。這個選擇來自 Gemini 的建議，還沒實測。
+
+查證（2026-12-10，agy 1.5.26）：
+- `agy models` 列出 Gemini 4 Neon、Carbon、Hydrogen 各自的 low 到 xhigh 版本，還有 Orchestrator、Claude Opus 5.5、Claude Sonnet 5.5。
+- agy 設定檔寫的 `Gemini 3.8 Flash (Medium)` **不在**這份清單裡，而 JSON 輸出也沒有 model 欄位，所以不加 `--model` 時實際用了哪個 model 查不到。這是一定要固定 model 的原因。
+- `agy usage --json` 顯示 Gemini 和 Claude 各有一個配額池，兩邊都有 5 小時和每週上限。回顧如果改用 `claude-sonnet-5-5-medium`，就會用 Claude 的池，不佔 Gemini 的配額。
+
+同一句跑 3 次的速度：
+
+| 組合 | agy 自己回報的時間 | thinking tokens |
+|---|---|---|
+| 不加 `--model`，加 `--effort low` | 6.7–7.4s | 440–490 |
+| `gemini-4-hydrogen-low` | 6.0–6.2s | 181–398 |
+| `gemini-4-neon-low` | 7.1–9.5s | 448–603 |
+
+不加 `--model` 時的 thinking tokens 和 neon-low 很接近，所以預設**可能是 Neon**（推測，未驗證）。
+
+品質比較：15 句測試句，不加 `--model` 和用 hydrogen-low 各跑一次。
+- hydrogen-low 的中位數從 9.1 秒降到 7.4 秒，15 句全部成功。
+- 11 句改寫結果相同或幾乎相同。
+- hydrogen-low 有 2 句意思略微偏掉（#4 留下 `already … yesterday`、#11 從「根據設定檔決定」變成「用設定檔指定的」）。
+- 不加 `--model` 時有 1 句刪掉了原文的內容（#1 少了 `when I run it`）。
+- 中文說明的品質差不多。
+- 結論：差距在這種小樣本的誤差範圍內，選比較快的 hydrogen-low。
 
 ## 7. Phase 2：herdr desktop mod
 
@@ -357,14 +386,14 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
     - `status: error` 的那筆：用 `theme().blocked` 顯示錯誤摘要
     - 沒有資料時：一行說明要怎麼開始使用
   - 用 `theme()` 的顏色，不寫死色碼
-- 標出改過的字：優先用 `corrections[].to` 在 `rewritten` 裡找到對應的位置；找不到時，退回 `diff.js` 以單字為單位的 LCS diff。兩者都是純函式，用 Node 跑幾個測試案例。
+- 標出改過的字：`diff.js` 以單字為單位做 LCS diff，找出 `rewritten` 裡新加或改過的字。這是純函式，用 Node 跑幾個測試案例。
 - 比對專案：`focused()?.cwd`，規則見 D4。
 - 驗證：每次修改後跑 `herdr-app check`，再到 app 裡實際試用。
 - 發布：照 AGENTS.md 的 RECIPE.md 格式（What you see / How it behaves / Built from / Watch out / Done when）加上 `preview.png`，repo 加上 topic `herdr-mod`。RECIPE 要寫明這個 mod 會執行 `sqlite3`、會讀 `~/.local/share/english-coach/`。
 
 ## 8. 驗收（照原始規格）
 
-1. 在 herdr 的 pane 裡用 `claude` 送出 `i want you help me fix this bug it not work`，約 10 秒內右側面板出現改寫結果，Claude 的回覆沒有變慢。
+1. 在 herdr 的 pane 裡用 `claude` 送出 `i want you help me fix this bug it not work`，約 10 秒內右側面板出現改寫結果（實測的中位數約 7.4 秒），Claude 的回覆沒有變慢。
 2. herdr sidebar 上 Claude 的狀態（working/idle/blocked）判斷正常；Claude 畫面上沒有 mod 畫出來的東西。
 3. 把 `agyPath` 設成錯誤的路徑：Claude 照常運作，資料庫裡有 `status: "error"`（`ENOENT`）的那一筆，面板顯示這筆錯誤。
 
@@ -374,4 +403,4 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 - 不在 Claude Code 畫面上畫任何東西（status line、toast、pane、band 都不用）
 - 不支援 Windows（依賴 `/usr/bin/sqlite3` 和 POSIX 路徑）
 - 不自動刪除舊資料；需要時手動 `DELETE`
-- Phase 1、2 不做錯誤統計的顯示（D9）
+- Phase 1、2 不做回顧分析（D8、D9）
