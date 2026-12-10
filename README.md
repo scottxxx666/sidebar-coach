@@ -2,7 +2,7 @@
 
 在 Claude Code 送出英文 prompt 時，背景把原文交給 Antigravity CLI（`agy`）改寫成母語人士的說法，並把「原文 → 改寫 → 中文說明」存進本機 SQLite（`~/.local/share/sidebar-coach/coach.db`），讓你邊用邊學。prompt 本身原封不動、立刻送出，Claude Code 畫面上不會多出任何東西。設計細節見 [docs/design.md](docs/design.md)。
 
-目前完成 Phase 1（Claude Code mod）和 Phase 2（herdr 右側面板，尚未在 app 裡驗收）。需要 `/usr/bin/sqlite3` 和 `agy`（或改用 `haiku`）。
+目前完成 Phase 1（Claude Code mod）和 Phase 2（herdr 右側面板）。需要 `/usr/bin/sqlite3` 和 `agy`（或改用 `haiku`）。
 
 ## 開發
 
@@ -34,7 +34,13 @@ herdr 不會跟著 symlink 重新載入（design.md D5），所以改完 `herdr-
 herdr-app check ~/.config/herdr-app/mods/sidebar-coach
 ```
 
-第一次安裝後要重開 herdr，面板才會放進 layout。
+herdr 內建的 `main` layout 是唯讀的，不會自動放進新的面板。第一次安裝時先複製一份自己的 layout：
+
+```
+herdr-app do layout.clone '{"name":"main","as":"my-main"}'
+```
+
+herdr 會把面板放在視窗最右邊，block id 是隨機的。把 `~/.config/herdr-app/layouts/my-main.json` 裡 `"mod": "sidebar-coach"` 那個 block 的 `id` 改成 `coach`，之後就能在命令選單用「Toggle Sidebar Coach」收合、展開。
 
 ## 設定（userConfig）
 

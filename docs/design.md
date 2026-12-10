@@ -1,6 +1,6 @@
 # sidebar-coach 設計文件
 
-> 狀態：設計中，尚未實作。Phase 0（實作前的驗證，§4.2）已在 2026-12-10 完成；Phase 1 的程式和自動測試在 2026-12-11 完成，§9 #1 已在真的 session 裡驗收（`/english` 看得到改寫結果）；#3（`agyPath` 錯誤）只有 mock 測試，沒有實際試。Phase 2 的程式和自動測試在 2026-12-11 完成，`herdr-app check` 通過，還沒在 app 裡驗收（面板位置、§9 #1–#3）。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
+> 狀態：設計中，尚未實作。Phase 0（實作前的驗證，§4.2）已在 2026-12-10 完成；Phase 1 的程式和自動測試在 2026-12-11 完成，§9 #1 已在真的 session 裡驗收（`/english` 看得到改寫結果）；#3（`agyPath` 錯誤）只有 mock 測試，沒有實際試。Phase 2 的程式和自動測試在 2026-12-11 完成，面板已在 herdr 裡顯示既有的紀錄（需要複製出自己的 layout，見 §7）；§9 #1–#3 還沒在裝了 plugin 的 session 裡完整驗收。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
 
 ## 1. 目標
 
@@ -436,7 +436,8 @@ B 可以避開這些問題：
 
 API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `herdr.d.ts`。
 
-- `mod.json`：`{ "place": "right", "size": 360 }`。收合用 herdr 本身的 `layout.toggle {id}`（§4.2 #6），不自己做按鈕。面板第一次被放進 layout 的位置和 block id 要重開 herdr 才看得到，Phase 2 實作時確認。
+- `mod.json`：`{ "place": "right", "size": 360 }`，加上命令選單（palette）的「Toggle Sidebar Coach」，執行 `layout.toggle {id: "coach"}`。不綁快捷鍵：改了 `keys.json` 整個檔案就變成使用者的，herdr 升級時不會再補上新的預設快捷鍵。
+- **面板放進 layout**（2026-12-11 實測）：herdr 內建的 layout（`main`）是唯讀的，每次啟動都會被換掉，**不會**自動放進新的 mod，重開 herdr 也一樣。要先 `herdr-app do layout.clone '{"name":"main","as":"my-main"}'` 複製成自己的 layout，herdr 才會照 `place: right` 把面板放在整個視窗最右邊（360px），block id 是隨機的。手動把 id 改成 `coach`，`layout.toggle` 才有固定的名字。代價是 `my-main` 不會再跟著 herdr 更新 `main`。
 - `main.js`：`class SidebarCoach extends View`
   - `init`：`if (checking()) return;` 之後，用 `cx.spawn` 跑一個迴圈：`await watchFolder(dataDir)` → `reload()` → `cx.notify()`。啟動時先讀一次。寫入時 `coach.db-wal` 會變動，所以監看整個資料夾就能收到通知。
     - 防止自己觸發自己：`-readonly` 讀取也會寫 `coach.db-shm`，讓 `watchFolder` 再次觸發，變成無限迴圈（已實測，§4.2 #5）。所以 `watchFolder` 回傳的路徑**全部**以 `-shm` 結尾時，直接忽略、繼續等下一次；有其他檔案（`coach.db-wal`、`coach.db`，或回傳資料夾本身）變動才讀取。這段判斷是純函式，和 `diff.js` 一起用 Node 測試。
