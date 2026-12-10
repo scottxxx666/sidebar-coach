@@ -1,4 +1,4 @@
-# sidebar-teacher 設計文件
+# sidebar-coach 設計文件
 
 > 狀態：設計中，尚未實作。儲存方式改用 SQLite（§6 D7），錯誤分類改到回顧時才做（D8），即時改寫的 model 定為 `gemini-4-hydrogen-low`（D10），回顧用獨立 script（D9）、每句存一筆分類結果（D11），以上都在 2026-12-10 決定。
 
@@ -22,7 +22,7 @@
 │        └─ $.process.run(agy …)  或  $.model.complete     │
 │             └─ $.process.run(sqlite3) INSERT 一筆         │
 └─────────────────────────────────────────────────────────┘
-                     │  ~/.local/share/sidebar-teacher/coach.db
+                     │  ~/.local/share/sidebar-coach/coach.db
                      ▼
 ┌──────────── herdr desktop app ──────────────────────────┐
 │ herdr-mod: 右側面板 (mod.json place: right)               │
@@ -37,10 +37,10 @@
 ### Repo 結構（預計）
 
 ```
-sidebar-teacher/
+sidebar-coach/
   .claude-plugin/marketplace.json   列出 claude-mod，供 /plugin install
   claude-mod/
-    .claude-plugin/plugin.json      name: sidebar-teacher, userConfig
+    .claude-plugin/plugin.json      name: sidebar-coach, userConfig
     hooks/hooks.json                { "modules": ["./register.ts"] }
     hooks/register.ts               hooks 進入點
     hooks/filter.ts                 判斷要不要處理（純函式）
@@ -48,7 +48,7 @@ sidebar-teacher/
     hooks/sql.ts                    SQL 組字串和跳脫（純函式，不用 `$`，review.ts 也 import 它）
     hooks/db.ts                     用 `$.process.run` 呼叫 sqlite3
     hooks/*.test.ts                 claude plugin test
-  herdr-mod/sidebar-teacher/
+  herdr-mod/sidebar-coach/
     main.js  mod.json  diff.js      面板
     db.js                           SQL 組字串和跳脫（和 claude-mod 的 sql.ts 規則相同）
     *.test.js                       node --test（diff.js、db.js）
@@ -63,7 +63,7 @@ sidebar-teacher/
 
 ## 3. 資料契約：`coach.db`
 
-位置：`~/.local/share/sidebar-teacher/coach.db`，WAL 模式。
+位置：`~/.local/share/sidebar-coach/coach.db`，WAL 模式。
 
 ### 3.1 Schema
 
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS log (
 ### 3.2 每一筆的 JSON
 
 ```json
-{"ts":"2026-12-10T08:00:00.000Z","project":"sidebar-teacher","cwd":"/Users/…/sidebar-teacher","sessionId":"…","provider":"agy","model":"gemini-4-hydrogen-low","ms":7415,"original":"…","rewritten":"…","notes":"…","status":"ok"}
+{"ts":"2026-12-10T08:00:00.000Z","project":"sidebar-coach","cwd":"/Users/…/sidebar-coach","sessionId":"…","provider":"agy","model":"gemini-4-hydrogen-low","ms":7415,"original":"…","rewritten":"…","notes":"…","status":"ok"}
 {"ts":"…","project":"…","cwd":"…","sessionId":"…","provider":"agy","model":"gemini-4-hydrogen-low","ms":60000,"original":"…","status":"error","error":"timeout after 60000ms"}
 ```
 
@@ -255,7 +255,7 @@ on('prompt.submit', ($, e, next) => {
 ### 5.7 安裝
 
 - 開發時：`claude --plugin-dir ./claude-mod`
-- 發布：repo 根目錄放 `.claude-plugin/marketplace.json`，使用者執行 `/plugin install sidebar-teacher --marketplace <owner>/sidebar-teacher`。這部分寫進 README。
+- 發布：repo 根目錄放 `.claude-plugin/marketplace.json`，使用者執行 `/plugin install sidebar-coach --marketplace <owner>/sidebar-coach`。這部分寫進 README。
 
 ## 6. 決策紀錄
 
@@ -296,7 +296,7 @@ WHERE instr(data->>'cwd' || '/', <root> || '/') = 1
 
 ### D5. herdr mod 怎麼從 repo 安裝到 `~/.config/herdr-app/mods/`
 
-- **A. symlink**：`ln -s <repo>/herdr-mod/sidebar-teacher ~/.config/herdr-app/mods/sidebar-teacher`。改了就生效，但 **herdr 是否跟隨 symlink、是否監看 symlink 目標的變動，都還沒驗證**。
+- **A. symlink**：`ln -s <repo>/herdr-mod/sidebar-coach ~/.config/herdr-app/mods/sidebar-coach`。改了就生效，但 **herdr 是否跟隨 symlink、是否監看 symlink 目標的變動，都還沒驗證**。
 - **B. `scripts/install-herdr-mod.sh` 複製檔案**：一定可以用，但每次改完都要重新跑一次。
 
 **決定：先試 A**，Phase 2 第一步就驗證；不行就改用 B。
@@ -411,13 +411,13 @@ B 可以避開這些問題：
 API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `herdr.d.ts`。
 
 - `mod.json`：`{ "place": "right", "size": 360 }`。收合用 herdr 本身的區塊收合功能；如果 layout 不支援，就在標題列放一個收合按鈕，把內容縮成一條窄欄。**收合的確切做法未驗證**，Phase 2 再確認。
-- `main.js`：`class SidebarTeacher extends View`
+- `main.js`：`class SidebarCoach extends View`
   - `init`：`if (checking()) return;` 之後，用 `cx.spawn` 跑一個迴圈：`await watchFolder(dataDir)` → `reload()` → `cx.notify()`。啟動時先讀一次。寫入時 `coach.db-wal` 會變動，所以監看整個資料夾就能收到通知。
     - 防止自己觸發自己：`-readonly` 讀取也會寫 `coach.db-shm`，可能讓 `watchFolder` 再次觸發，變成無限迴圈（未驗證，Phase 2 實測）。所以每次被喚醒先跑 `SELECT max(id) FROM log`，和上次一樣就不查、不重畫。`log` 只會 INSERT，所以 `max(id)` 沒變就代表沒有新資料；手動 `DELETE`（§10）偵測不到，可以接受。
     - SQLite 官方的做法是 `PRAGMA data_version`，但它只能在**同一個連線**裡前後比較；面板每次都開一個新的 `sqlite3` 程序，所以用不了。`watchFolder` reject 時（例如資料夾不存在）改成 `cx.timer.every(5000)` polling，並用 `window()?.visible` 在視窗隱藏時暫停。
   - `reload`：`exec("sqlite3", ["-readonly", "-json", db, sql])`，最多取 200 筆，最新的在最前面。「目前專案」模式在 SQL 裡篩選（D4）。stdout 是空字串時當作沒有資料；資料庫還不存在時顯示空狀態。
   - `render`：
-    - 標題列：`Sidebar Teacher`、「目前專案 / 全部」切換按鈕（存在 `localStorage`）
+    - 標題列：`Sidebar Coach`、「目前專案 / 全部」切換按鈕（存在 `localStorage`）
     - 每一筆：專案名稱、時間（相對時間，例如「3 分鐘前」）、原文（`theme().muted`）、改寫（`theme().foreground`，改過的字用 `theme().accent` 標示）、中文說明（`theme().dim`）
     - `status: error` 的那筆：用 `theme().blocked` 顯示錯誤摘要
     - 沒有資料時：一行說明要怎麼開始使用
@@ -425,7 +425,7 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 - 標出改過的字：`diff.js` 以單字為單位做 LCS diff，找出 `rewritten` 裡新加或改過的字。這是純函式，用 Node 跑幾個測試案例。
 - 比對專案：從 `focused()?.cwd` 算出專案根目錄，規則見 D4。這段是純函式，和 `diff.js` 一起用 Node 測試：`~/code/x`、`~/code/x/sub`、`~/code` 本身、`~/code` 以外、`/a/foo` 對 `/a/foobar`。
 - 驗證：每次修改後跑 `herdr-app check`，再到 app 裡實際試用。
-- 發布：照 AGENTS.md 的 RECIPE.md 格式（What you see / How it behaves / Built from / Watch out / Done when）加上 `preview.png`，repo 加上 topic `herdr-mod`。RECIPE 要寫明這個 mod 會執行 `sqlite3`、會讀 `~/.local/share/sidebar-teacher/`。
+- 發布：照 AGENTS.md 的 RECIPE.md 格式（What you see / How it behaves / Built from / Watch out / Done when）加上 `preview.png`，repo 加上 topic `herdr-mod`。RECIPE 要寫明這個 mod 會執行 `sqlite3`、會讀 `~/.local/share/sidebar-coach/`。
 
 ## 8. Phase 3：回顧分析
 
@@ -439,7 +439,7 @@ node scripts/review.ts [--days 7] [--model gemini-4-neon-high] [--agy agy]
 
 - Node 24 可以直接執行 `.ts`（type stripping），不用另外 build。跳脫函式直接 import `claude-mod/hooks/sql.ts` 的那一個（`db.ts` 用到 `$`，Node 裡沒有，所以拆開），所以 `sql.ts` 只能用可以直接拿掉的 TS 語法（不能用 `enum`、`namespace`），import 也要寫 `.ts` 副檔名。**未驗證**，Phase 3 第一步先確認。
 - 讀寫 SQLite 的方式和 §3.3 一樣，都透過 `sqlite3` 指令。
-- 報告印到 stdout，同時存到 `~/.local/share/sidebar-teacher/reports/<YYYY-MM-DD>.md`。
+- 報告印到 stdout，同時存到 `~/.local/share/sidebar-coach/reports/<YYYY-MM-DD>.md`。
 - **時區**：`ts` 照樣存 UTC。`--days N` 的區間是 `[現在 − N 天, 現在)`，上一期是 `[現在 − 2N 天, 現在 − N 天)`。檔名和報告標題的日期都用本機時區（UTC+8）。
 
 ### 8.2 Schema 變更
@@ -504,7 +504,7 @@ agy 的指令和 §4 相同，只是 `--model` 改用 `--model` 參數的值（�
 依照 §1，學習內容放前面，數字放最後，只當參考：
 
 ```markdown
-# Sidebar Teacher 回顧 2026-12-10 ～ 2026-12-17
+# Sidebar Coach 回顧 2026-12-10 ～ 2026-12-17
 
 ## 下週練習重點：缺少助動詞
 <why>
