@@ -54,6 +54,7 @@ sidebar-coach/
     *.test.js                       node --test（diff.js、db.js）
     RECIPE.md  preview.png          herdr.dev/mods 格式
   scripts/
+    install-herdr-mod.sh            把 herdr-mod 複製到 ~/.config/herdr-app/mods/（D5）
     review.ts                       回顧分析（Phase 3），用 node 直接執行
     review.test.ts                  node --test
   package.json  tsconfig.json       tsc -p 用
@@ -167,10 +168,10 @@ agy -p <prompt> --output-format json --json-schema <schema>
 | 1 | `$.process.run` 在 mod 裡跑 agy：`stdin: ''` 會不會關閉 stdin、`cwd` 有沒有生效、`timeoutMs` 到了會不會 reject、binary 不存在時是不是 ENOENT reject | 最小的 Claude Code mod，在 `prompt.submit` 呼叫 agy | §5.3 | 待測 |
 | 2 | `e.text` 裡貼上圖片、長文字的佔位格式 | 同一個 mod，把 `e.text` 原樣記到 debug log；實際貼一張圖和一段長文字 | §5.1 `cleanText` | 待測 |
 | 3 | 從 `prompt.submit` 呼叫 `$.clock.after(0, …)` 啟動的工作，在 dispatch 結束後會繼續跑完，`next(e)` 不會等它 | 同一個 mod，記下 hook 返回和 agy 結束的時間 | §5.2、D2 | 待測 |
-| 4 | herdr 會不會跟著 symlink 載入 mod，改了 symlink 目標的檔案會不會重新載入 | 最小的 herdr mod，用 symlink 裝進 `~/.config/herdr-app/mods/` | D5 | 待測 |
-| 5 | `sqlite3 -readonly` 讀取會不會改到 `coach.db-shm`，讓 `watchFolder` 自己觸發自己 | 同一個 herdr mod 監看資料夾，再用 `sqlite3` 手動 INSERT | §7 | 待測 |
-| 6 | 右側面板怎麼收合：herdr 本身有沒有支援，還是要自己做收合按鈕 | 同一個 herdr mod | §7 | 待測 |
-| 7 | Node 24 能不能直接執行 `.ts`，並 import 另一個 `.ts`（寫 `.ts` 副檔名） | 兩個暫時的 `.ts` 檔，用 `node` 執行 | §8.1 | 待測 |
+| 4 | herdr 會不會跟著 symlink 載入 mod，改了 symlink 目標的檔案會不會重新載入 | 最小的 herdr mod，用 symlink 裝進 `~/.config/herdr-app/mods/` | D5 | ⚠️ 會載入（`mod.open` 開得起來），但**改了 symlink 目標的檔案不會重新載入**；同樣的修改在真的資料夾裡 2 秒內就重新載入。D5 改用 B |
+| 5 | `sqlite3 -readonly` 讀取會不會改到 `coach.db-shm`，讓 `watchFolder` 自己觸發自己 | 同一個 herdr mod 監看資料夾，再用 `sqlite3` 手動 INSERT | §7 | ❌ **會**：沒有任何 INSERT，幾秒內就被喚醒 35 次，變動的都是 `coach.db-shm`。`max(id)` 的檢查本身也是一次讀取，擋不住。改成忽略只有 `-shm` 變動的喚醒（§7）：實測閒置時停在 2 次，3 次 INSERT 剛好喚醒 3 次 |
+| 6 | 右側面板怎麼收合：herdr 本身有沒有支援，還是要自己做收合按鈕 | 同一個 herdr mod | §7 | ✅ herdr 本身支援：`layout.toggle {id}` 可以收合、展開 layout 裡的區塊（實測右側 Files/Changes 那一欄）。新的 mod 資料夾在 app 執行中**不會**自動放進 layout，面板會被放在哪裡要重開 herdr 才能確認，留到 Phase 2 |
+| 7 | Node 24 能不能直接執行 `.ts`，並 import 另一個 `.ts`（寫 `.ts` 副檔名） | 兩個暫時的 `.ts` 檔，用 `node` 執行 | §8.1 | ✅ Node 24.9 可以，`import type` 也可以；`enum` 會報錯，和預期一樣 |
 | 8 | `gemini-4-neon-high` 跑 50 句要多久、用掉多少配額 | 用 §8.4 的分類 prompt 跑一批 | §8.3 | **不在 Phase 0 做**，留到 Phase 3 第一步：結果要看分類 prompt，而 prompt 還是草案 |
 
 需要使用者在場：#2 要在 Claude Code 裡實際貼圖和長文字；#4–#6 要開 herdr app 看畫面。
@@ -321,7 +322,9 @@ WHERE instr(data->>'cwd' || '/', <root> || '/') = 1
 - **A. symlink**：`ln -s <repo>/herdr-mod/sidebar-coach ~/.config/herdr-app/mods/sidebar-coach`。改了就生效，但 **herdr 是否跟隨 symlink、是否監看 symlink 目標的變動，都還沒驗證**。
 - **B. `scripts/install-herdr-mod.sh` 複製檔案**：一定可以用，但每次改完都要重新跑一次。
 
-**決定：先試 A**，在 Phase 0 驗證（§4.2 #4）；不行就改用 B。
+原本決定先試 A。Phase 0 實測（§4.2 #4）：herdr 會跟著 symlink 載入，但改了目標檔案不會重新載入。
+
+**決定：B**（2026-12-10）。複製進 `mods/` 時檔案有寫入，herdr 會重新載入，所以改完跑一次 script 就會生效。
 
 ### D6. agy 的 conversation 越存越多
 
@@ -432,12 +435,13 @@ B 可以避開這些問題：
 
 API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `herdr.d.ts`。
 
-- `mod.json`：`{ "place": "right", "size": 360 }`。收合用 herdr 本身的區塊收合功能；如果 layout 不支援，就在標題列放一個收合按鈕，把內容縮成一條窄欄。**收合的確切做法未驗證**，見 §4.2 #6。
+- `mod.json`：`{ "place": "right", "size": 360 }`。收合用 herdr 本身的 `layout.toggle {id}`（§4.2 #6），不自己做按鈕。面板第一次被放進 layout 的位置和 block id 要重開 herdr 才看得到，Phase 2 實作時確認。
 - `main.js`：`class SidebarCoach extends View`
   - `init`：`if (checking()) return;` 之後，用 `cx.spawn` 跑一個迴圈：`await watchFolder(dataDir)` → `reload()` → `cx.notify()`。啟動時先讀一次。寫入時 `coach.db-wal` 會變動，所以監看整個資料夾就能收到通知。
-    - 防止自己觸發自己：`-readonly` 讀取也會寫 `coach.db-shm`，可能讓 `watchFolder` 再次觸發，變成無限迴圈（未驗證，見 §4.2 #5）。所以每次被喚醒先跑 `SELECT max(id) FROM log`，和上次一樣就不查、不重畫。`log` 只會 INSERT，所以 `max(id)` 沒變就代表沒有新資料；手動 `DELETE`（§10）偵測不到，可以接受。
+    - 防止自己觸發自己：`-readonly` 讀取也會寫 `coach.db-shm`，讓 `watchFolder` 再次觸發，變成無限迴圈（已實測，§4.2 #5）。所以 `watchFolder` 回傳的路徑**全部**以 `-shm` 結尾時，直接忽略、繼續等下一次；有其他檔案（`coach.db-wal`、`coach.db`，或回傳資料夾本身）變動才讀取。這段判斷是純函式，和 `diff.js` 一起用 Node 測試。
+    - 讀取之前再跑 `SELECT max(id) FROM log`，和上次一樣就不查、不重畫，省掉不必要的重畫。`log` 只會 INSERT，所以 `max(id)` 沒變就代表沒有新資料；手動 `DELETE`（§10）偵測不到，可以接受。
     - SQLite 官方的做法是 `PRAGMA data_version`，但它只能在**同一個連線**裡前後比較；面板每次都開一個新的 `sqlite3` 程序，所以用不了。`watchFolder` reject 時（例如資料夾不存在）改成 `cx.timer.every(5000)` polling，並用 `window()?.visible` 在視窗隱藏時暫停。
-  - `reload`：`exec("sqlite3", ["-readonly", "-json", db, sql])`，最多取 200 筆，最新的在最前面。「目前專案」模式在 SQL 裡篩選（D4）。stdout 是空字串時當作沒有資料；資料庫還不存在時顯示空狀態。
+  - `reload`：`exec("sqlite3", ["-readonly", "-json", db, sql])`，回傳的是 `{ code, stdout, stderr }`，要讀 `.stdout`（實測）。最多取 200 筆，最新的在最前面。「目前專案」模式在 SQL 裡篩選（D4）。stdout 是空字串時當作沒有資料；資料庫還不存在時顯示空狀態。
   - `render`：
     - 標題列：`Sidebar Coach`、「目前專案 / 全部」切換按鈕（存在 `localStorage`）
     - 每一筆：專案名稱、時間（相對時間，例如「3 分鐘前」）、原文（`theme().muted`）、改寫（`theme().foreground`，改過的字用 `theme().accent` 標示）、中文說明（`theme().dim`）
@@ -459,7 +463,7 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 node scripts/review.ts [--days 7] [--model gemini-4-neon-high] [--agy agy]
 ```
 
-- Node 24 可以直接執行 `.ts`（type stripping），不用另外 build。跳脫函式直接 import `claude-mod/hooks/sql.ts` 的那一個（`db.ts` 用到 `$`，Node 裡沒有，所以拆開），所以 `sql.ts` 只能用可以直接拿掉的 TS 語法（不能用 `enum`、`namespace`），import 也要寫 `.ts` 副檔名。**未驗證**，見 §4.2 #7。
+- Node 24 可以直接執行 `.ts`（type stripping），不用另外 build。跳脫函式直接 import `claude-mod/hooks/sql.ts` 的那一個（`db.ts` 用到 `$`，Node 裡沒有，所以拆開），所以 `sql.ts` 只能用可以直接拿掉的 TS 語法（不能用 `enum`、`namespace`），import 也要寫 `.ts` 副檔名。已實測（§4.2 #7）。
 - 讀寫 SQLite 的方式和 §3.3 一樣，都透過 `sqlite3` 指令。
 - 報告印到 stdout，同時存到 `~/.local/share/sidebar-coach/reports/<YYYY-MM-DD>.md`。
 - **時區**：`ts` 照樣存 UTC。`--days N` 的區間是 `[現在 − N 天, 現在)`，上一期是 `[現在 − 2N 天, 現在 − N 天)`。檔名和報告標題的日期都用本機時區（UTC+8）。
