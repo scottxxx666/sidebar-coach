@@ -1,6 +1,6 @@
 # english-coach 設計文件
 
-> 狀態：設計中，尚未實作。§6 列出的待決事項需要先決定，才能開始 Phase 1。
+> 狀態：設計完成，尚未實作。§6 的決策都已確定（2026-12-10）。
 
 ## 1. 目標
 
@@ -18,9 +18,9 @@
 │   ├─ return next(e)  ← prompt 原封不動，立刻送出          │
 │   └─ $.clock.after(0, job) ← 背景 job                    │
 │        └─ $.process.run(agy …)  或  $.model.complete     │
-│             └─ append 一行到 log.jsonl                    │
+│             └─ append 一行到 log/YYYY-MM.jsonl            │
 └─────────────────────────────────────────────────────────┘
-                     │  ~/.local/share/english-coach/log.jsonl
+                     │  ~/.local/share/english-coach/log/YYYY-MM.jsonl
                      ▼
 ┌──────────── herdr desktop app ──────────────────────────┐
 │ herdr-mod: 右側面板 (mod.json place: right)               │
@@ -28,7 +28,7 @@
 └─────────────────────────────────────────────────────────┘
 ```
 
-兩邊只透過 JSONL 檔溝通，彼此不 import 對方的程式碼。
+兩邊只透過 JSONL 檔溝通，彼此不 import 對方的程式碼。這些檔案既是兩邊之間的資料通道，也是歷史紀錄，所以不只是除錯用的 log。
 
 ### Repo 結構（預計）
 
@@ -49,9 +49,12 @@ english-coach/
   README.md                         繁體中文
 ```
 
-## 3. 資料契約：`log.jsonl`
+## 3. 資料契約：`log/YYYY-MM.jsonl`
 
-位置：`~/.local/share/english-coach/log.jsonl`，一行一筆，只會 append。
+位置：`~/.local/share/english-coach/log/`，**每個月一個檔案**，檔名是寫入當下的本機年月（例如 `2026-12.jsonl`）。每個檔案一行一筆，只會 append。原因見 §6 D7。
+
+- 檔名用本機時間，`ts` 用 UTC，月底跨月時兩者可能差一個月，不影響使用
+- 舊月份的檔案可以直接刪掉，程式不會自動清理
 
 ```json
 {"ts":"2026-12-10T08:00:00.000Z","project":"sidebar-teacher","cwd":"/Users/…/sidebar-teacher","sessionId":"…","provider":"agy","ms":9737,"original":"…","rewritten":"…","notes":"…","status":"ok"}
@@ -159,12 +162,24 @@ on('prompt.submit', ($, e, next) => {
 
 ### 5.4 寫入 log
 
-`$.fs` 沒有 append 功能，寫法見 §6 D1。
+`$.fs` 沒有 append 功能，所以透過 `sh` 用 O_APPEND 寫入（§6 D1）：
+
+```ts
+await $.process.run(
+  ['sh', '-c', 'mkdir -p "$1" && cat >> "$2"', 'sh', logDir, `${logDir}/${yyyymm}.jsonl`],
+  { stdin: JSON.stringify(entry) + '\n', timeoutMs: 5000 },
+)
+```
+
+- 用 `sh -c` 加上位置參數傳路徑，不把路徑拼進指令字串，避免 shell injection
+- 寫入失敗時只用 `$.ui.log(..., { to: 'debug' })` 記到 debug log，不在畫面上顯示
 
 ### 5.5 `/english` 指令
 
 - 在 `session.start` 用 `$.command.register({ name: 'english', description })` 註冊
-- `command.run` hook 讀 log 最後 10 筆，回傳 `{ text, isTextDisplayOnly: true }`，讓 Claude 讀不到
+- `command.run` hook 讀最近 10 筆，回傳 `{ text, isTextDisplayOnly: true }`，讓 Claude 讀不到
+  - 讀這個月的檔案：先 `$.fs.stat`，再用 `$.fs.read(path, { offset: size - 64KiB })` 只讀最後 64 KiB，捨棄第一行（可能被切斷）
+  - 不足 10 筆時，再用同樣方式讀上個月的檔案
 - 用純文字格式（`原文 / → 改寫 / 💬 說明`），只有使用者輸入這個指令時才會在 transcript 出現
 
 ### 5.6 測試（`claude plugin test`）
@@ -172,7 +187,7 @@ on('prompt.submit', ($, e, next) => {
 - `filter.ts`：slash command、isMeta、各種 origin、3 個和 4 個單字的邊界、中英混合、純中文、太長的輸入
 - hook：`next` 收到的 `e` 和原本完全一樣，而且 hook 不會等 provider 跑完
 - agy provider（mock `$.process.run`）：成功、exitCode ≠ 0、ENOENT reject、timeout reject、stdout 不是 JSON、缺 `structured_output`。每種都要寫入一行
-- `/english`：沒有 log 檔、少於 10 筆、有壞掉的行
+- `/english`：沒有 log 檔、少於 10 筆（要往前讀上個月）、有壞掉的行、檔案超過 64 KiB（第一行被切斷）
 - `claude plugin validate` 和 `tsc -p` 都要通過
 
 ### 5.7 安裝
@@ -180,7 +195,7 @@ on('prompt.submit', ($, e, next) => {
 - 開發時：`claude --plugin-dir ./claude-mod`
 - 發布：repo 根目錄放 `.claude-plugin/marketplace.json`，使用者執行 `/plugin install english-coach --marketplace <owner>/<repo>`。這部分寫進 README。
 
-## 6. 待決事項（每項都要先決定）
+## 6. 決策紀錄（2026-12-10 已全部確定）
 
 ### D1. 怎麼 append 到 JSONL（`$.fs` 沒有 append）
 
@@ -194,7 +209,11 @@ on('prompt.submit', ($, e, next) => {
   - 優點：沒有任何寫入競爭。
   - 缺點：改掉了規格指定的單一 JSONL 契約；面板要讀很多檔案。
 
-**建議 B**：真正的 append，最簡單，也沒有檔案大小限制。使用環境是 macOS，Windows 不在範圍內。
+**決定：B。**
+
+查證（2026-12-10）：官方 mod 文件（[api](https://code.claude.com/docs/en/plugins/mods/api)）列出 `$.fs` 只有 `read`、`write`、`exists`、`stat`、`list`，沒有 append，也沒有寫 log 檔的建議做法；也沒找到社群範例。選 B 的根據是 O_APPEND 本來就是寫 append-only log 的標準方式，不是因為有 mod 社群的先例。
+
+另外，A 每次都重寫整個檔案，讀的一方（面板）可能剛好讀到空的或只寫了一半的檔案（官方型別有寫到這點）；B 只往後面加，不動既有內容。使用環境是 macOS，Windows 不在範圍內。
 
 ### D2. 背景執行的方式
 
@@ -205,14 +224,16 @@ on('prompt.submit', ($, e, next) => {
   - 優點：最短。
   - 缺點：文件沒有保證 dispatch 結束後這個 promise 還會繼續；`next.signal` abort 時 `$` 呼叫可能被取消。**未驗證**。
 
-**建議 A**：有文件依據。
+**決定：A。**
+
+查證（2026-12-10）：官方 api 文件〈Run work in the background〉寫的是 *"Work that outlives one event… runs on a timer"*；本機型別也寫明，`$.clock.after` 的 callback 會在 dispatch 結束後才執行。官方範例是從 `session.start` 啟動計時器，我們是從 `prompt.submit` 裡呼叫 `$.clock.after(0, …)`，API 支援這種用法，只是官方沒有示範。B 在官方的 `turn.complete` 範例裡出現過，但文件沒有說 hook 返回後這個 promise 還會不會繼續跑。一次跑一個的佇列是我們自己加的。
 
 ### D3. agy 呼叫用 `run` 還是 `spawn`
 
 - **A. `$.process.run`**：等程序結束後一次拿到全部 stdout，有內建 `timeoutMs`。
 - **B. `$.process.spawn`**：可以串流輸出，但我們只要最後的 JSON，用不到。
 
-**建議 A**。
+**決定：A。**
 
 ### D4. 面板怎麼比對「目前 focus 的專案」
 
@@ -221,21 +242,35 @@ on('prompt.submit', ($, e, next) => {
 - **B. log 多存 `cwd`，比對路徑前綴**：focus 的 pane cwd 落在 `entry.cwd` 底下（或相反）就算符合；沒有 `cwd` 的舊資料才退回比對名稱。
   - 缺點：log 多一個欄位。
 
-**建議 B**：成本很小，可以避免比對錯誤。
+**決定：B**：成本很小，可以避免比對錯誤。
 
 ### D5. herdr mod 怎麼從 repo 安裝到 `~/.config/herdr-app/mods/`
 
 - **A. symlink**：`ln -s <repo>/herdr-mod/english-coach ~/.config/herdr-app/mods/english-coach`。改了就生效，但 **herdr 是否跟隨 symlink、是否監看 symlink 目標的變動，都還沒驗證**。
 - **B. `scripts/install-herdr-mod.sh` 複製檔案**：一定可以用，但每次改完都要重新跑一次。
 
-**建議先試 A**，Phase 2 第一步就驗證；不行就改用 B。
+**決定：先試 A**，Phase 2 第一步就驗證；不行就改用 B。
 
 ### D6. agy 的 conversation 越存越多
 
 - **A. 先不處理**，README 註明可以手動執行 `agy conversations clean`。
 - **B. 每次呼叫後**，從回傳的 `conversation_id` 刪掉那一筆。`agy conversations` 有沒有刪除單筆的子指令**還沒驗證**。
 
-**建議 A**（YAGNI），之後真的造成困擾再處理。
+**決定：A**（YAGNI），之後真的造成困擾再處理。
+
+### D7. 面板怎麼讀越來越大的 log
+
+問題：寫入的一方不讀檔，但面板每次都要讀。herdr 的 `readTextFile` **最多只能讀 1 MiB**，`fs/promises.readFile` 只能整個檔案讀，**沒有從某個位置開始讀的 API**（`herdr.d.ts`、`gpui-kit.d.ts`）。一筆約 600 bytes，一天 100 筆的話，單一檔案大約 17 天就會超過 1 MiB。
+
+- **A. 面板用 `exec("tail", ["-n","200", file])` 讀最後 200 行**
+  - 優點：改動最小，契約不用改。
+  - 缺點：每次更新多開一個程序；log 檔會一直變大。
+- **B. 每個月一個檔案**（`log/YYYY-MM.jsonl`）
+  - 優點：每個檔案都不大，可以直接用 `readTextFile` 讀；舊月份的檔案直接刪掉，這也是 log 常見的整理方式。
+  - 缺點：溝通的檔案從一個變成一個資料夾；跨月時要多處理一點邏輯；一個月超過 1 MiB（大約一天 60 筆以上）時，`readTextFile` 會失敗。
+- **C. 寫入方超過一定大小時自動截短**：需要重寫整個檔案，又會有讀到寫到一半的問題。不採用。
+
+**決定：B。** 單一月份檔案超過 1 MiB 時的處理方式，在 Phase 2 決定：先試 `fs/promises.readFile`（型別裡沒寫上限，**未驗證**），不行就退回 A 的 `tail` 做法。
 
 ## 7. Phase 2：herdr desktop mod
 
@@ -243,8 +278,8 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 
 - `mod.json`：`{ "place": "right", "size": 360 }`。收合用 herdr 本身的區塊收合功能；如果 layout 不支援，就在標題列放一個收合按鈕，把內容縮成一條窄欄。**收合的確切做法未驗證**，Phase 2 再確認。
 - `main.js`：`class EnglishCoach extends View`
-  - `init`：`if (checking()) return;` 之後，用 `cx.spawn` 跑一個迴圈：`await watchFolder(dir)` → `reload()` → `cx.notify()`。啟動時先讀一次。`watchFolder` reject 時（例如資料夾不存在）改成 `cx.timer.every(5000)` polling，並用 `window()?.visible` 在視窗隱藏時暫停。
-  - `reload`：`readTextFile(path)`，取最後 200 行，逐行 `JSON.parse`，失敗的跳過，最新的排在最前面。
+  - `init`：`if (checking()) return;` 之後，用 `cx.spawn` 跑一個迴圈：`await watchFolder(logDir)` → `reload()` → `cx.notify()`。啟動時先讀一次。`watchFolder` reject 時（例如資料夾不存在）改成 `cx.timer.every(5000)` polling，並用 `window()?.visible` 在視窗隱藏時暫停。
+  - `reload`：`readTextFile` 讀這個月的檔案；不足 200 筆時，再讀上個月的。逐行 `JSON.parse`，失敗的跳過，最新的排在最前面，最多顯示 200 筆。檔案超過 1 MiB 的處理見 D7。
   - `render`：
     - 標題列：`English Coach`、「目前專案 / 全部」切換按鈕（存在 `localStorage`）
     - 每一筆：專案名稱、時間（相對時間，例如「3 分鐘前」）、原文（`theme().muted`）、改寫（`theme().foreground`，改過的字用 `theme().accent` 標示）、中文說明（`theme().dim`）
@@ -267,4 +302,4 @@ API 依據：`~/.config/herdr-app/AGENTS.md`（Mods、The `herdr` module）和 `
 - 不替換或修改使用者送出的 prompt
 - 不在 Claude Code 畫面上畫任何東西（status line、toast、pane、band 都不用）
 - 不支援 Windows（D1 選 B 的前提）
-- 不做 log 輪替；檔案變大時面板只讀最後 200 行
+- 不自動刪除舊月份的 log（D7）
