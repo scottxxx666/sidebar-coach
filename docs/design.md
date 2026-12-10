@@ -166,7 +166,7 @@ agy -p <prompt> --output-format json --json-schema <schema>
 | # | 項目 | 怎麼測 | 影響的章節 | 結果 |
 |---|---|---|---|---|
 | 1 | `$.process.run` 在 mod 裡跑 agy：`stdin: ''` 會不會關閉 stdin、`cwd` 有沒有生效、`timeoutMs` 到了會不會 reject、binary 不存在時是不是 ENOENT reject | 最小的 Claude Code mod，在 `prompt.submit` 呼叫 agy | §5.3 | 待測 |
-| 2 | `e.text` 裡貼上圖片、長文字的佔位格式 | 同一個 mod，把 `e.text` 原樣記到 debug log；實際貼一張圖和一段長文字 | §5.1 `cleanText` | 待測 |
+| 2 | `e.text` 裡貼上圖片、長文字的佔位格式 | 同一個 mod，把 `e.text` 原樣記到 debug log；實際貼一張圖和一段長文字 | §5.1 `cleanText` | ✅ 圖片是 `[Image #N]`。貼上的文字**不是**佔位字串，而是整段展開，前後包著 `<pasted_content id="…">` 和 `</pasted_content id="…">`（同一個 id，測試時貼了約 1,400 字）。Claude Code 自己的通知是 `isMeta: true`、`origin.kind: "task-notification"`，原本的過濾條件就會擋掉 |
 | 3 | 從 `prompt.submit` 呼叫 `$.clock.after(0, …)` 啟動的工作，在 dispatch 結束後會繼續跑完，`next(e)` 不會等它 | 同一個 mod，記下 hook 返回和 agy 結束的時間 | §5.2、D2 | 待測 |
 | 4 | herdr 會不會跟著 symlink 載入 mod，改了 symlink 目標的檔案會不會重新載入 | 最小的 herdr mod，用 symlink 裝進 `~/.config/herdr-app/mods/` | D5 | ⚠️ 會載入（`mod.open` 開得起來），但**改了 symlink 目標的檔案不會重新載入**；同樣的修改在真的資料夾裡 2 秒內就重新載入。D5 改用 B |
 | 5 | `sqlite3 -readonly` 讀取會不會改到 `coach.db-shm`，讓 `watchFolder` 自己觸發自己 | 同一個 herdr mod 監看資料夾，再用 `sqlite3` 手動 INSERT | §7 | ❌ **會**：沒有任何 INSERT，幾秒內就被喚醒 35 次，變動的都是 `coach.db-shm`。`max(id)` 的檢查本身也是一次讀取，擋不住。改成忽略只有 `-shm` 變動的喚醒（§7）：實測閒置時停在 2 次，3 次 INSERT 剛好喚醒 3 次 |
@@ -190,7 +190,7 @@ on('prompt.submit', ($, e, next) => {
 })
 ```
 
-先清掉佔位字串（`cleanText`，在 `filter.ts`）：貼上圖片或長文字時，Claude Code 會在 prompt 裡插入 `[Image #N]`、`[Pasted text #N +M lines]` 這類佔位字串。先把它們拿掉再算字數，送給 agy 和存進資料庫的也是清掉後的文字，避免改寫或回顧把佔位字串當成英文錯誤。圖片本身不會送給 agy。（`e.text` 裡實際的佔位格式未驗證，見 §4.2 #2。）
+先清掉佔位字串（`cleanText`，在 `filter.ts`）：貼上圖片時，`e.text` 裡是 `[Image #N]`；貼上文字時，整段內容會展開並包在 `<pasted_content id="…">…</pasted_content id="…">` 裡（§4.2 #2）。`cleanText` 拿掉 `[Image #N]`，並把整個 `<pasted_content>` 區塊（含內容）拿掉：貼上的通常是 log、文件或別人寫的文字，不是使用者自己寫的英文。拿掉之後再算字數，送給 agy 和存進資料庫的也是清掉後的文字，避免改寫或回顧把它們當成自己的英文錯誤。圖片本身不會送給 agy。
 
 過濾條件（`filter.ts`，純函式，要寫單元測試）：
 - `e.command` 有值：slash command，不處理
@@ -267,7 +267,7 @@ on('prompt.submit', ($, e, next) => {
 
 ### 5.6 測試（`claude plugin test`）
 
-- `filter.ts`：slash command、isMeta、各種 origin、3 個和 4 個單字的邊界、中英混合、純中文、日文、韓文、太長的輸入；`cleanText`：只有圖片（清掉後少於 4 個字）、圖片加英文句子（句子照常處理、佔位字串被拿掉）、多個佔位字串、長得像但不是佔位字串的 `[Image]` 文字
+- `filter.ts`：slash command、isMeta、各種 origin、3 個和 4 個單字的邊界、中英混合、純中文、日文、韓文、太長的輸入；`cleanText`：只有圖片（清掉後少於 4 個字）、圖片加英文句子（句子照常處理、佔位字串被拿掉）、多個佔位字串、長得像但不是佔位字串的 `[Image]` 文字；`<pasted_content>` 區塊加自己寫的英文句子（只留句子）、兩個不同 id 的區塊、區塊內容裡含換行和 `<` 字元、只有開頭標籤沒有結尾（不要吃掉後面的文字）
 - `sql.ts`（純函式）：跳脫含 `'`、`''`、反斜線、中文、emoji、NUL、換行的資料；組出來的 SQL 用真的 `sqlite3` 在暫存資料庫跑一次，讀回來要和原本完全一樣。查詢條件的值不經過 `JSON.stringify`。herdr 的 `db.js` 用同一組案例另外寫 `node --test`
 - D4 的專案篩選 SQL：同一路徑、子資料夾、名稱前綴相同但不同資料夾（`/a/foo` 對 `/a/foobar`，不能符合）
 - hook：`next` 收到的 `e` 和原本完全一樣，而且 hook 不會等 provider 跑完
