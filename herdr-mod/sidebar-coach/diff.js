@@ -33,3 +33,17 @@ export function diffWords(original, rewritten) {
   let w = 0;
   return tokens.map((text) => (isSpace(text) ? { text, changed: false } : { text, changed: !kept[w++] }));
 }
+
+/**
+ * `diffWords` grouped into words for layout: each chunk is the run of tokens
+ * between whitespace (a word plus any punctuation attached to it). Whitespace
+ * tokens are dropped and no chunk is empty.
+ */
+export function diffChunks(original, rewritten) {
+  const chunks = [[]];
+  for (const tok of diffWords(original, rewritten)) {
+    if (/^\s/.test(tok.text)) chunks.push([]);
+    else chunks[chunks.length - 1].push(tok);
+  }
+  return chunks.filter((c) => c.length > 0);
+}

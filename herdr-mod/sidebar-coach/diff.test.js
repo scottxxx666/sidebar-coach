@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diffWords } from "./diff.js";
+import { diffChunks, diffWords } from "./diff.js";
 
 const joined = (tokens) => tokens.map((t) => t.text).join("");
 const changed = (tokens) => tokens.filter((t) => t.changed).map((t) => t.text);
@@ -57,4 +57,23 @@ test("empty input", () => {
   assert.deepEqual(changed(out), ["new", "text"]);
   assert.equal(joined(out), "new text");
   assert.deepEqual(diffWords(undefined, undefined), []);
+});
+
+const words = (chunks) => chunks.map((c) => c.map((t) => t.text).join(""));
+
+test("diffChunks: groups tokens into words, punctuation stays attached", () => {
+  const out = diffChunks("fix bug", "Fix the bug, please.");
+  assert.deepEqual(words(out), ["Fix", "the", "bug,", "please."]);
+  assert.deepEqual(out[2].map((t) => t.changed), [false, true]);
+});
+
+test("diffChunks: leading, trailing and repeated whitespace make no empty chunks", () => {
+  const out = diffChunks("a b", "  a \n\t b  ");
+  assert.deepEqual(words(out), ["a", "b"]);
+  assert.ok(out.every((c) => c.length > 0));
+});
+
+test("diffChunks: empty or whitespace-only rewrite gives no chunks", () => {
+  assert.deepEqual(diffChunks("a", ""), []);
+  assert.deepEqual(diffChunks("a", "   "), []);
 });

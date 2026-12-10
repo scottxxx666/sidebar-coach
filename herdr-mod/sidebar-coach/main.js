@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, exec, focused, home, theme, watchFolder, window } from "herdr";
 import { buildMaxIdQuery, buildRecentQuery, parseMaxId, parseRecords } from "./db.js";
-import { diffWords } from "./diff.js";
+import { diffChunks } from "./diff.js";
 import { projectRoot, onlyShmChanged, relativeTime } from "./logic.js";
 
 // Projects live directly under this folder (design.md D4).
@@ -71,7 +71,13 @@ export default class SidebarCoach extends View {
     const maxId = parseMaxId(stdout);
     if (maxId === this.lastMaxId && key === this.lastKey) return false;
     const rows = await this.run(buildRecentQuery(LIMIT, root));
-    this.records = rows === null ? [] : parseRecords(rows);
+    // Keep the old records and state so the next wake-up retries the query.
+    if (rows === null) return false;
+    // Diff once per load; render runs on every focus change and clock tick.
+    this.records = parseRecords(rows).map((r) => ({
+      ...r,
+      chunks: r.rewritten ? diffChunks(r.original ?? "", r.rewritten) : [],
+    }));
     this.lastMaxId = maxId;
     this.lastKey = key;
     return true;
@@ -95,13 +101,8 @@ export default class SidebarCoach extends View {
   }
 
   rewritten(t, r) {
-    const chunks = [[]];
-    for (const tok of diffWords(r.original ?? "", r.rewritten ?? "")) {
-      if (/^\s/.test(tok.text)) chunks.push([]);
-      else chunks[chunks.length - 1].push(tok);
-    }
     return h_flex().flex_wrap().gap_x(4).text_size(13).text_color(t.foreground).children(
-      chunks.filter((c) => c.length > 0).map((c) =>
+      r.chunks.map((c) =>
         h_flex().children(c.map((tok) => div().text_color(tok.changed ? t.accent : t.foreground).child(tok.text)))));
   }
 
