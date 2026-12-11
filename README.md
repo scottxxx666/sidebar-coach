@@ -85,6 +85,7 @@ herdr-app do layout.clone '{"name":"main","as":"my-main"}'
 - 只有訂閱方案才有用量資料；沒有資料時，這一區整個不顯示。
 - 數字只在有 Claude Code session 執行時才會更新。
 - 過了重置時間的視窗顯示 0%／已重置，直到下次更新。
+- 週那一列會用目前的使用速度推算何時用完（「約週三 14:00 用完」或「照目前速度不會用完」）；用不到 1% 時顯示「剛重置」。
 - 這個功能改了 `herdr-mod/`，要用 `./scripts/install-herdr-mod.sh` 重新複製。
 
 ## 注意

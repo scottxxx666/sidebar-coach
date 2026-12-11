@@ -34,6 +34,22 @@ function levelOf(percent) {
   return "ok";
 }
 
+const WEEK_MS = 7 * 24 * 3600 * 1000;
+
+/**
+ * Straight-line projection for the weekly window (design.md D14): "剛重置" below 1% used,
+ * `約<time> 用完` when the current rate runs out before the reset, else "照目前速度不會用完".
+ * null when it cannot be worked out (no reset time, already at 100%, window not started).
+ */
+export function forecast(percentUsed, resets, now) {
+  if (percentUsed < 1) return "剛重置";
+  if (percentUsed >= 100) return null;
+  const elapsed = now.getTime() - (resets - WEEK_MS);
+  if (elapsed <= 0) return null;
+  const runOut = now.getTime() + ((100 - percentUsed) * elapsed) / percentUsed;
+  return runOut < resets ? `約${formatReset(new Date(runOut), now)} 用完` : "照目前速度不會用完";
+}
+
 /** Rows for the footer: five_hour, seven_day, then every other kind as received. */
 export function usageRows(list, now) {
   const rank = (k) => (k === "five_hour" ? 0 : k === "seven_day" ? 1 : 2);
@@ -43,9 +59,10 @@ export function usageRows(list, now) {
     const resets = r.resetsAt === undefined ? NaN : Date.parse(r.resetsAt);
     const valid = !Number.isNaN(resets);
     const stale = valid && resets <= now.getTime();
-    if (stale) return { label, percent: 0, reset: "已重置", stale: true, level: "ok" };
+    if (stale) return { label, percent: 0, reset: "已重置", forecast: null, stale: true, level: "ok" };
     const percent = Math.round(r.percentUsed);
     const reset = valid ? `${formatReset(new Date(resets), now)} 重置` : null;
-    return { label, percent, reset, stale: false, level: levelOf(percent) };
+    const fc = valid && r.kind === "seven_day" ? forecast(r.percentUsed, resets, now) : null;
+    return { label, percent, reset, forecast: fc, stale: false, level: levelOf(percent) };
   });
 }

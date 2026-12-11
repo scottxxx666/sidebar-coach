@@ -51,7 +51,7 @@ sidebar-coach/
     hooks/*.test.ts                 claude plugin test
   herdr-mod/sidebar-coach/
     main.js  mod.json  diff.js      面板
-    usage.js                        解析 usage.json、算出用量列（純函式，D13）
+    usage.js                        解析 usage.json、算出用量列和週用完預估（純函式，D13、D14）
     db.js                           SQL 組字串和跳脫（和 claude-mod 的 sql.ts 規則相同）
     *.test.js                       node --test（diff.js、db.js、usage.js）
     RECIPE.md  preview.png          herdr.dev/mods 格式
@@ -454,6 +454,16 @@ B 可以避開這些問題：
 - **C. herdr 用登入 token 直接呼叫 Anthropic 的 OAuth usage endpoint**：不需要 Claude Code 在跑
 
 **決定：A**（2026-12-11）。用量是每個帳號一份，不是每個 session 一份，所以每次直接覆蓋、最後寫的人贏，不留歷史。拒絕 B：不需要歷史，還要多一張表和 `user_version` 的 schema 處理。拒絕 C：那個 endpoint 沒有公開文件、要自己處理登入憑證，而且隨時可能改。代價：只有 Claude Code 在跑時數字才會更新；過了重置時間的視窗，面板直接顯示 0%／已重置。
+
+### D14. 每週用量的用完時間預估
+
+`rateLimits` 只有 `kind`、`percentUsed`、`resetsAt`，沒有速率，所以面板自己算：週視窗從 `resetsAt − 7 天` 開始，用「已用 % ÷ 已過時間」直線推算何時到 100%。
+
+- **A. 直線推算用完時間**：週那一列顯示「約週三 14:00 用完」或「照目前速度不會用完」
+- **B. 在進度條上標出時間進度**：只看得出超前或落後，要自己算時間
+- **C. A + B**：面板寬度不夠
+
+**決定：A**（2026-12-11），只用在週（5h 視窗太短，不需要）；已用不到 1% 時顯示「剛重置」，不預估。代價：視窗剛開始時預估會跳動（`percentUsed` 每變動一整點才更新）；假設之後用量速度不變，包含晚上沒在用的時間。
 
 ## 7. Phase 2：herdr desktop mod
 

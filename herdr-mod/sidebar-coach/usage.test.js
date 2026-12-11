@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatReset, parseUsage, usageRows } from "./usage.js";
+import { forecast, formatReset, parseUsage, usageRows } from "./usage.js";
 
 const NOW = new Date(2026, 11, 11, 14, 0); // Friday, local time
 const iso = (...a) => new Date(...a).toISOString();
@@ -17,7 +17,7 @@ test("usageRows: empty list", () => {
 
 test("usageRows: stale window shows 0 and 已重置", () => {
   const [r] = usageRows([lim("five_hour", 90, iso(2026, 11, 11, 13, 0))], NOW);
-  assert.deepEqual(r, { label: "5h", percent: 0, reset: "已重置", stale: true, level: "ok" });
+  assert.deepEqual(r, { label: "5h", percent: 0, reset: "已重置", forecast: null, stale: true, level: "ok" });
 });
 
 test("usageRows: resetsAt exactly now counts as stale; one ms later does not", () => {
@@ -90,4 +90,47 @@ test("parseUsage: drops entries without a string kind or numeric percentUsed", (
     { kind: "five_hour", percentUsed: 12, resetsAt: "2026-12-11T10:00:00Z" },
     { kind: "spend_limit", percentUsed: 130, resetsAt: undefined },
   ]);
+});
+
+// Weekly window ending Mon 2026-12-14 14:00 started Mon 12-07 14:00; NOW is 4 days in.
+const WEEK_END = new Date(2026, 11, 14, 14, 0).getTime();
+
+test("forecast: under 1% used shows 剛重置", () => {
+  assert.equal(forecast(0, WEEK_END, NOW), "剛重置");
+  assert.equal(forecast(0.9, WEEK_END, NOW), "剛重置");
+});
+
+test("forecast: run-out before reset gives the projected time", () => {
+  // 80% in 4 days -> 20% more takes 1 day -> Sat 14:00
+  assert.equal(forecast(80, WEEK_END, NOW), "約週六 14:00 用完");
+  // same-day run-out shows HH:MM only: 96% in 4 days -> 4% more takes 4h
+  assert.equal(forecast(96, WEEK_END, NOW), "約18:00 用完");
+});
+
+test("forecast: run-out at or after reset says it will not run out", () => {
+  assert.equal(forecast(6, WEEK_END, NOW), "照目前速度不會用完");
+  // 4/7 of the week used in 4 days runs out exactly at the reset
+  assert.equal(forecast(400 / 7, WEEK_END, NOW), "照目前速度不會用完");
+});
+
+test("forecast: at or past 100%, or a reset more than a week away, gives null", () => {
+  assert.equal(forecast(100, WEEK_END, NOW), null);
+  assert.equal(forecast(130, WEEK_END, NOW), null);
+  assert.equal(forecast(10, NOW.getTime() + 8 * 24 * 3600 * 1000, NOW), null);
+});
+
+test("usageRows: forecast only on seven_day, and only with a valid resetsAt", () => {
+  const rows = usageRows([
+    lim("five_hour", 80, iso(2026, 11, 11, 18, 0)),
+    lim("seven_day", 80, new Date(WEEK_END).toISOString()),
+    lim("spend_limit", 50, new Date(WEEK_END).toISOString()),
+  ], NOW);
+  assert.deepEqual(rows.map((r) => r.forecast), [null, "約週六 14:00 用完", null]);
+  assert.equal(usageRows([lim("seven_day", 80)], NOW)[0].forecast, null);
+  assert.equal(usageRows([lim("seven_day", 80, "bad")], NOW)[0].forecast, null);
+});
+
+test("usageRows: forecast uses the unrounded percent", () => {
+  // 0.6 rounds to 1 for display but is still under 1% used
+  assert.equal(usageRows([lim("seven_day", 0.6, new Date(WEEK_END).toISOString())], NOW)[0].forecast, "剛重置");
 });

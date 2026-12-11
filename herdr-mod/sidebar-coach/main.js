@@ -147,7 +147,7 @@ export default class SidebarCoach extends View {
   usageRow(t, r) {
     const fill = r.level === "high" ? t.blocked : r.level === "warn" ? t.ansi3 : t.accent;
     const width = r.stale ? 0 : Math.max(0, Math.min(100, r.percent));
-    const text = r.reset === null ? `${r.percent}%` : `${r.percent}% · ${r.reset}`;
+    const text = [`${r.percent}%`, r.forecast, r.reset].filter(Boolean).join(" · ");
     return h_flex().items_center().gap(6).text_size(11)
       .child(div().flex_none().w(24).text_color(t.dim).child(r.label))
       .child(div().flex_1().h(6).rounded(3).bg(t.border).overflow_hidden()
