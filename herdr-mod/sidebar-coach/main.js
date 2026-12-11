@@ -1,14 +1,16 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, exec, focused, home, theme, watchFolder, window } from "herdr";
+import { checking, exec, focused, home, readTextFile, theme, watchFolder, window } from "herdr";
 import { buildMaxIdQuery, buildRecentQuery, parseMaxId, parseRecords } from "./db.js";
 import { diffChunks } from "./diff.js";
 import { projectRoot, onlyShmChanged, relativeTime } from "./logic.js";
+import { parseUsage, usageRows } from "./usage.js";
 
 // Projects live directly under this folder (design.md D4).
 const CODE_ROOT = home() + "/code";
 const DATA_DIR = `${home()}/.local/share/sidebar-coach`;
 const DB_PATH = `${DATA_DIR}/coach.db`;
+const USAGE_PATH = `${DATA_DIR}/usage.json`;
 const LIMIT = 200;
 const MODE_KEY = "mode";
 
@@ -17,23 +19,33 @@ export default class SidebarCoach extends View {
     this.records = [];
     this.lastMaxId = undefined;
     this.lastKey = undefined;
+    this.usage = [];
+    this.usageText = null;
     this.mode = localStorage.getItem(MODE_KEY) === "all" ? "all" : "project";
     if (checking()) return;
 
     cx.spawn(async (cx) => {
       await this.reload();
+      await this.reloadUsage();
       cx.notify();
       try {
         for (;;) {
           const paths = await watchFolder(DATA_DIR);
           if (paths.length === 0 || onlyShmChanged(paths)) continue;
-          if (await this.reload()) cx.notify();
+          const usageWoke = paths.some((p) => p.split("/").pop() === "usage.json");
+          const dbChanged = !(usageWoke && paths.every((p) => p.split("/").pop() === "usage.json")) && await this.reload();
+          const usageChanged = usageWoke && await this.reloadUsage();
+          if (dbChanged || usageChanged) cx.notify();
         }
       } catch {
         // The folder is missing or cannot be watched: poll instead.
         cx.timer.every(5000, (cx) => {
           if (window()?.visible === false) return;
-          cx.spawn(async (cx) => { if (await this.reload()) cx.notify(); });
+          cx.spawn(async (cx) => {
+            const dbChanged = await this.reload();
+            const usageChanged = await this.reloadUsage();
+            if (dbChanged || usageChanged) cx.notify();
+          });
         });
       }
     });
@@ -83,6 +95,20 @@ export default class SidebarCoach extends View {
     return true;
   }
 
+  /** Returns true when usage.json changed and the view needs a redraw. */
+  async reloadUsage() {
+    let text = null;
+    try {
+      text = await readTextFile(USAGE_PATH);
+    } catch {
+      text = null;
+    }
+    if (text === this.usageText) return false;
+    this.usageText = text;
+    this.usage = parseUsage(text);
+    return true;
+  }
+
   setMode(mode, cx) {
     this.mode = mode;
     localStorage.setItem(MODE_KEY, mode);
@@ -118,6 +144,22 @@ export default class SidebarCoach extends View {
       .when(!failed && Boolean(r.notes), (el) => el.child(div().text_size(12).text_color(t.dim).child(r.notes)));
   }
 
+  usageRow(t, r) {
+    const fill = r.level === "high" ? t.blocked : r.level === "warn" ? t.ansi3 : t.accent;
+    const width = r.stale ? 0 : Math.max(0, Math.min(100, r.percent));
+    const text = r.reset === null ? `${r.percent}%` : `${r.percent}% · ${r.reset}`;
+    return h_flex().items_center().gap(6).text_size(11)
+      .child(div().flex_none().w(24).text_color(t.dim).child(r.label))
+      .child(div().flex_1().h(6).rounded(3).bg(t.border).overflow_hidden()
+        .child(div().h(6).rounded(3).w(`${width}%`).bg(fill)))
+      .child(div().flex_none().text_color(r.stale ? t.dim : t.muted).child(text));
+  }
+
+  footer(t, rows) {
+    return v_flex().flex_none().border_t(1).border_color(t.border).px(10).py(6).gap(4)
+      .children(rows.map((r) => this.usageRow(t, r)));
+  }
+
   render(cx) {
     // render also runs on focus changes; re-query when the focused project root moved.
     if (!checking() && this.lastKey !== undefined && (this.currentRoot() ?? "") !== this.lastKey && !this.refocusing) {
@@ -129,10 +171,12 @@ export default class SidebarCoach extends View {
     const t = theme();
     const now = Date.now();
     const body = this.records.length === 0
-      ? div().px(10).py(12).text_size(12).text_color(t.dim)
+      ? div().flex_1().px(10).py(12).text_size(12).text_color(t.dim)
         .child("還沒有紀錄。在裝了 sidebar-coach plugin 的 Claude Code 裡送出一句英文 prompt 就會開始。")
       : v_flex().id("coach-list").flex_1().min_h(0).overflow_y_scrollbar()
         .children(this.records.map((r) => this.row(t, r, now)));
-    return v_flex().size_full().bg(t.surface).child(this.header(t)).child(body);
+    const rows = usageRows(this.usage, new Date(now));
+    return v_flex().size_full().bg(t.surface).child(this.header(t)).child(body)
+      .when(rows.length > 0, (el) => el.child(this.footer(t, rows)));
   }
 }

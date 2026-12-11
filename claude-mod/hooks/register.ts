@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { cleanText, shouldCoach } from './filter.ts'
-import { dataDir, insertRecord, readRecent } from './db.ts'
+import { dataDir, insertRecord, readRecent, writeUsage } from './db.ts'
 import {
   configFrom,
   errorText,
@@ -142,6 +142,15 @@ export const register: Register = (on, options) => {
     if (shouldCoach(e, text)) {
       enqueue($, cfg, text).catch((err) => {
         $.ui.log(`sidebar-coach: enqueue failed: ${String(err)}`, { to: 'debug' })
+      })
+    }
+    return next(e)
+  })
+
+  on('session.measure', ($, e, next) => {
+    if (e.changed.includes('rateLimits')) {
+      void (async () => writeUsage($, e.rateLimits, await $.session.id()))().catch((err) => {
+        $.ui.log(`sidebar-coach: usage write failed: ${String(err)}`, { to: 'debug' })
       })
     }
     return next(e)

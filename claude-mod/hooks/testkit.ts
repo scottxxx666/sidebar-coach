@@ -23,12 +23,16 @@ export function world(on: On, run: Runner) {
   const calls: Call[] = []
   const logs: string[] = []
   const written: string[] = []
+  const writes: { path: string; text: string }[] = []
+  const renamed: { from: string; to: string }[] = []
+  const failWrite = { error: undefined as string | undefined }
   const registered: string[] = []
   const seen: { text: string }[] = []
   on('prompt.submit', (_, e) => {
     seen.push(e)
     return { text: e.text }
   })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
   on('process.run', async (_, e) => {
     const call = { argv: e.argv, init: e.init }
     calls.push(call)
@@ -37,7 +41,13 @@ export function world(on: On, run: Runner) {
   })
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
   on('fs.write', (_, e) => {
+    if (failWrite.error) return { deny: failWrite.error }
     written.push(e.path)
+    writes.push({ path: e.path, text: e.text })
+    return { value: undefined }
+  })
+  on('fs.rename', (_, e) => {
+    renamed.push({ from: e.from, to: e.to })
     return { value: undefined }
   })
   on('command.register', (_, e) => {
@@ -51,7 +61,7 @@ export function world(on: On, run: Runner) {
     logs.push(e.text)
     return { value: undefined }
   })
-  return { clock, calls, logs, written, registered, seen }
+  return { clock, calls, logs, written, writes, renamed, failWrite, registered, seen }
 }
 
 /** Runs timers and background work until nothing is left. */

@@ -22,7 +22,7 @@
 │        └─ $.process.run(agy …)  或  $.model.complete     │
 │             └─ $.process.run(sqlite3) INSERT 一筆         │
 └─────────────────────────────────────────────────────────┘
-                     │  ~/.local/share/sidebar-coach/coach.db
+                     │  ~/.local/share/sidebar-coach/coach.db（另有 usage.json，D13）
                      ▼
 ┌──────────── herdr desktop app ──────────────────────────┐
 │ herdr-mod: 右側面板 (mod.json place: right)               │
@@ -46,12 +46,14 @@ sidebar-coach/
     hooks/filter.ts                 判斷要不要處理（純函式）
     hooks/providers.ts              agy / haiku 兩種 provider
     hooks/sql.ts                    SQL 組字串和跳脫（純函式，不用 `$`，review.ts 也 import 它）
-    hooks/db.ts                     用 `$.process.run` 呼叫 sqlite3
+    hooks/db.ts                     用 `$.process.run` 呼叫 sqlite3；`writeUsage` 寫 usage.json（D13）
+    hooks/usage.ts                  組 usage.json 的內容（純函式）
     hooks/*.test.ts                 claude plugin test
   herdr-mod/sidebar-coach/
     main.js  mod.json  diff.js      面板
+    usage.js                        解析 usage.json、算出用量列（純函式，D13）
     db.js                           SQL 組字串和跳脫（和 claude-mod 的 sql.ts 規則相同）
-    *.test.js                       node --test（diff.js、db.js）
+    *.test.js                       node --test（diff.js、db.js、usage.js）
     RECIPE.md  preview.png          herdr.dev/mods 格式
   scripts/
     install-herdr-mod.sh            把 herdr-mod 複製到 ~/.config/herdr-app/mods/（D5）
@@ -442,6 +444,16 @@ B 可以避開這些問題：
 - **C. 獨立一欄，用命令選單收合**：不用複製 `sheet-tabs`
 
 **決定：A**（2026-12-11）。原本先做了 C，使用者想要和 Files、Changes 一樣的分頁。代價：和 Files、Changes 輪流顯示；`my-main` 和 `my-sheet-tabs` 都是自己的複本，不會跟著 herdr 更新，herdr 改版後可能要重新複製再套一次 patch。
+
+### D13. Claude 用量顯示
+
+面板最下方顯示 Claude 的 5 小時、每週用量（`session.measure` 的 `rateLimits`）。
+
+- **A. claude-mod 寫 `usage.json`，面板讀檔顯示**：`session.measure` 的 `rateLimits` 有變動時，先寫暫存檔再 rename 成 `~/.local/share/sidebar-coach/usage.json`（暫存檔名帶 session id，同時多個 session 不會互相覆蓋）
+- **B. 存進 `coach.db` 的 `usage` 表**：可以留歷史
+- **C. herdr 用登入 token 直接呼叫 Anthropic 的 OAuth usage endpoint**：不需要 Claude Code 在跑
+
+**決定：A**（2026-12-11）。用量是每個帳號一份，不是每個 session 一份，所以每次直接覆蓋、最後寫的人贏，不留歷史。拒絕 B：不需要歷史，還要多一張表和 `user_version` 的 schema 處理。拒絕 C：那個 endpoint 沒有公開文件、要自己處理登入憑證，而且隨時可能改。代價：只有 Claude Code 在跑時數字才會更新；過了重置時間的視窗，面板直接顯示 0%／已重置。
 
 ## 7. Phase 2：herdr desktop mod
 

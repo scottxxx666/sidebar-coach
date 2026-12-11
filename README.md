@@ -78,6 +78,15 @@ herdr-app do layout.clone '{"name":"main","as":"my-main"}'
 - `/english`：列出最近 10 筆（只顯示給你，Claude 讀不到）。
 - 回顧常犯的錯誤：`node scripts/review.ts [--days 7] [--model gemini-4-neon-high]`。會分析最近 `2 × --days` 天還沒分析過的句子（每 50 句約 4–5 分鐘，用 Gemini 配額），報告印出來，也存到 `~/.local/share/sidebar-coach/reports/<日期>.md`。
 
+## Claude 用量
+
+面板最下方會顯示 Claude 的 5 小時、每週用量（以及其他限額，例如 `spend_limit`）。數字來自 `~/.local/share/sidebar-coach/usage.json`，plugin 在每個 turn 結束後更新。
+
+- 只有訂閱方案才有用量資料；沒有資料時，這一區整個不顯示。
+- 數字只在有 Claude Code session 執行時才會更新。
+- 過了重置時間的視窗顯示 0%／已重置，直到下次更新。
+- 這個功能改了 `herdr-mod/`，要用 `./scripts/install-herdr-mod.sh` 重新複製。
+
 ## 注意
 
 每次呼叫 agy 都會在 agy 留下一個 conversation，累積多了可以手動清理：

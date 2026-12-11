@@ -16,6 +16,7 @@ A right-hand panel showing how your recent English prompts to Claude Code could 
   3. the rewrite, 13px `foreground`; words added or changed against the original are in `accent`
   4. the note, 12px `dim`
 - A failed rewrite (`status: "error"`) shows `錯誤：<message>` in `blocked` in place of lines 3 and 4.
+- A usage footer pinned below the list: `flex_none`, 1px `border` line above, 10px/6px padding, 4px gaps. One row per rate-limit window from `usage.json` (`5h`, `週`, then any other kind such as `spend_limit` under its raw name), 11px: a 24px `dim` label, a 6px-tall bar (`border` track, fill in `accent`; `ansi3` from 80%; `blocked` from 95%), and `<percent>% · <HH:MM 重置>` in `muted` (`週X HH:MM 重置` when the reset is not today). A window already past its reset shows an empty bar, `0% · 已重置` in `dim`. The bar is clamped to 100% but the number is not. The footer is hidden when there are no windows.
 - No entries: one 12px `dim` line saying to send an English prompt in Claude Code with the sidebar-coach plugin.
 
 ## How it behaves
@@ -39,7 +40,9 @@ A right-hand panel showing how your recent English prompts to Claude Code could 
 - `db.js`: SQL quoting (`'` → `''`), the recent-rows query and the cwd filter `instr(data->>'cwd' || '/', <root> || '/') = 1`, row parsing.
 - `diff.js`: word-level LCS diff of original against rewrite.
 - `logic.js`: project root, the `-shm` check, relative time.
-- `herdr` functions: `exec`, `watchFolder`, `focused`, `home`, `theme`, `window`, `checking`.
+- Usage: `readTextFile` reads `~/.local/share/sidebar-coach/usage.json` on start, whenever a `watchFolder` wake-up includes `usage.json` (a wake-up of only `usage.json` skips the db reload), and in the 5 s poll fallback. Rows are recomputed in `render`, so staleness and reset times update on the 60 s tick. The bar fill is a `div` with `w("<percent>%")` inside the track.
+- `usage.js`: `parseUsage` (tolerant JSON parse), `usageRows` (order, labels, stale, reset text, level).
+- `herdr` functions: `exec`, `readTextFile`, `watchFolder`, `focused`, `home`, `theme`, `window`, `checking`.
 - Programs: `/usr/bin/sqlite3`. Reads `~/.local/share/sidebar-coach/coach.db` (table `log(id INTEGER PRIMARY KEY, data TEXT)`, one JSON object per row: `ts`, `project`, `cwd`, `original`, `rewritten`, `notes`, `status`, `error`).
 
 ## Watch out

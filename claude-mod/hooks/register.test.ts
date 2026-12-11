@@ -170,3 +170,64 @@ test('/english: fewer than 10 rows are all shown, errors too', async ($, on) => 
   expect(r.text).toContain('it not work\n→ It doesn\'t work\n💬 補助動詞')
   expect(r.text).toContain('bad one\n⚠ timeout')
 })
+
+const USAGE_DIR = '/home/u/.local/share/sidebar-coach'
+const measure = (rateLimits: unknown[], changed: string[]) =>
+  ({ context: { window: 200000 }, rateLimits, changed }) as never
+
+test('session.measure: changed rateLimits are written to a temp file, then renamed over usage.json', async ($, on) => {
+  const w = world(on, () => ok())
+  await $.session.measure(
+    measure(
+      [
+        { kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-12-10T12:00:00Z', extra: 1 },
+        { kind: 'spend_limit', percentUsed: 120 },
+      ],
+      ['context', 'rateLimits'],
+    ),
+  )
+  await flush(w.clock)
+  const tmp = `${USAGE_DIR}/usage.json.sid-1.tmp`
+  const wr = w.writes.find((x) => x.path === tmp)!
+  expect(JSON.parse(wr.text)).toEqual({
+    ts: '2026-12-10T08:00:00.000Z',
+    rateLimits: [
+      { kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-12-10T12:00:00Z' },
+      { kind: 'spend_limit', percentUsed: 120 },
+    ],
+  })
+  expect(w.renamed).toEqual([{ from: tmp, to: `${USAGE_DIR}/usage.json` }])
+})
+
+test('session.measure: no rateLimits change writes nothing', async ($, on) => {
+  const w = world(on, () => ok())
+  await $.session.measure(measure([{ kind: 'five_hour', percentUsed: 1 }], ['cost']))
+  await flush(w.clock)
+  expect(w.writes).toEqual([])
+  expect(w.renamed).toEqual([])
+})
+
+test('session.measure: empty rateLimits are still written', async ($, on) => {
+  const w = world(on, () => ok())
+  await $.session.measure(measure([], ['rateLimits']))
+  await flush(w.clock)
+  expect(JSON.parse(w.writes[0]!.text).rateLimits).toEqual([])
+  expect(w.renamed.length).toBe(1)
+})
+
+test('session.measure: next(e) result passes through', async ($, on) => {
+  const w = world(on, () => ok())
+  const r = await $.session.measure(measure([{ kind: 'five_hour', percentUsed: 1 }], ['rateLimits', 'cost']))
+  await flush(w.clock)
+  expect(r.changed).toEqual(['rateLimits', 'cost'])
+})
+
+test('session.measure: a failing write is logged to debug and does not throw', async ($, on) => {
+  const w = world(on, () => ok())
+  w.failWrite.error = 'disk full'
+  const r = await $.session.measure(measure([{ kind: 'five_hour', percentUsed: 1 }], ['rateLimits']))
+  await flush(w.clock)
+  expect(r.changed).toEqual(['rateLimits'])
+  expect(w.logs.some((l) => l.includes('usage write failed') && l.includes('disk full'))).toBe(true)
+  expect(w.renamed).toEqual([])
+})
