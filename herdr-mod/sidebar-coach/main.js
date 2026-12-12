@@ -148,15 +148,15 @@ export default class SidebarCoach extends View {
     const fill = r.level === "high" ? t.blocked : r.level === "warn" ? t.ansi3 : t.accent;
     const width = r.stale ? 0 : Math.max(0, Math.min(100, r.percent));
     const text = [`${r.percent}%`, r.forecast, r.reset].filter(Boolean).join(" · ");
-    return h_flex().items_center().gap(6).text_size(11)
-      .child(div().flex_none().w(24).text_color(t.dim).child(r.label))
-      .child(div().flex_1().h(6).rounded(3).bg(t.border).overflow_hidden()
-        .child(div().h(6).rounded(3).w(`${width}%`).bg(fill)))
+    return h_flex().items_center().gap(8).text_size(13)
+      .child(div().flex_none().w(30).text_color(t.dim).child(r.label))
+      .child(div().flex_1().h(10).rounded(5).bg(t.border).overflow_hidden()
+        .child(div().h(10).rounded(5).w(`${width}%`).bg(fill)))
       .child(div().flex_none().text_color(r.stale ? t.dim : t.muted).child(text));
   }
 
   footer(t, rows) {
-    return v_flex().flex_none().border_t(1).border_color(t.border).px(10).py(6).gap(4)
+    return v_flex().flex_none().border_t(1).border_color(t.border).px(10).py(10).gap(8)
       .children(rows.map((r) => this.usageRow(t, r)));
   }
 

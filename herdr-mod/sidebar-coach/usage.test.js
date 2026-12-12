@@ -53,17 +53,17 @@ test("usageRows: missing or invalid resetsAt gives a null reset and is not stale
 
 test("usageRows: level boundaries", () => {
   const level = (p) => usageRows([lim("five_hour", p)], NOW)[0].level;
-  assert.equal(level(79), "ok");
-  assert.equal(level(80), "warn");
-  assert.equal(level(94), "warn");
-  assert.equal(level(95), "high");
+  assert.equal(level(39), "ok");
+  assert.equal(level(40), "warn");
+  assert.equal(level(79), "warn");
+  assert.equal(level(80), "high");
 });
 
 test("usageRows: percent over 100 keeps the number; rounding feeds the level", () => {
   const [r] = usageRows([lim("spend_limit", 123.4)], NOW);
   assert.equal(r.percent, 123);
   assert.equal(r.level, "high");
-  assert.equal(usageRows([lim("five_hour", 94.6)], NOW)[0].level, "high");
+  assert.equal(usageRows([lim("five_hour", 79.6)], NOW)[0].level, "high");
 });
 
 test("parseUsage: null, bad JSON, non-array and missing rateLimits give []", () => {

@@ -28,9 +28,10 @@ export function formatReset(date, now) {
   return sameDay ? hm : `週${WEEKDAYS[date.getDay()]} ${hm}`;
 }
 
+/** Colour by what is left: yellow at 60% remaining, red at 20% remaining. */
 function levelOf(percent) {
-  if (percent >= 95) return "high";
-  if (percent >= 80) return "warn";
+  if (percent >= 80) return "high";
+  if (percent >= 40) return "warn";
   return "ok";
 }
 
