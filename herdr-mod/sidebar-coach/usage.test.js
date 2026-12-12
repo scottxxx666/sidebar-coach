@@ -53,8 +53,8 @@ test("usageRows: missing or invalid resetsAt gives a null reset and is not stale
 
 test("usageRows: level boundaries", () => {
   const level = (p) => usageRows([lim("five_hour", p)], NOW)[0].level;
-  assert.equal(level(39), "ok");
-  assert.equal(level(40), "warn");
+  assert.equal(level(59), "ok");
+  assert.equal(level(60), "warn");
   assert.equal(level(79), "warn");
   assert.equal(level(80), "high");
 });
