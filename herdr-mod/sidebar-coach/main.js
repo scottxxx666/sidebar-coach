@@ -141,7 +141,7 @@ export default class SidebarCoach extends View {
       .child(div().text_size(12).text_color(t.muted).child(r.original ?? ""))
       .when(failed, (el) => el.child(div().text_size(12).text_color(t.blocked).child(`錯誤：${r.error ?? "未知錯誤"}`)))
       .when(!failed && Boolean(r.rewritten), (el) => el.child(this.rewritten(t, r)))
-      .when(!failed && Boolean(r.notes), (el) => el.child(div().text_size(12).text_color(t.dim).child(r.notes)));
+      .when(!failed && Boolean(r.notes), (el) => el.child(div().text_size(13).text_color(t.dim).child(r.notes)));
   }
 
   usageRow(t, r) {
